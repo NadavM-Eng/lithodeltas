@@ -93,6 +93,9 @@ public final class DeltaPainter {
         double threshold = settings.num("paint.biome_weight");
         int lowY = settings.integer("paint.biome_min_y") >> 2;
         int highY = settings.integer("paint.biome_max_y") >> 2;
+        String waterMode = settings.text("paint.water_biome");
+
+        world.useBiomeSource(source, sampler);
 
         chunk.fillBiomesFromNoise((quartX, quartY, quartZ, climate) -> {
             int section = chunk.getSectionIndex(quartY << 2);
@@ -104,12 +107,70 @@ public final class DeltaPainter {
 
             DeltaWorld.Cell cell = world.cell((quartX << 2) + 2, (quartZ << 2) + 2);
 
-            if (cell == null || cell.weight() < threshold || !cell.raster().isLand(cell.index())) {
+            if (cell == null || cell.weight() < threshold) {
                 return current;
             }
 
-            return world.landBiome(cell.raster(), source, sampler);
+            if (cell.raster().isLand(cell.index()) || waterMode.equals("land")) {
+                return world.landBiome(cell.raster(), source, sampler);
+            }
+
+            if (waterMode.equals("surrounding")) {
+                return world.waterBiome(cell.raster(), cell.raster().kind()[cell.index()] == 2, source, sampler);
+            }
+
+            return current;
         }, sampler);
+    }
+
+    /**
+     * Columns of a chunk that a structure (shipwreck, ruin, village...) has placed pieces in,
+     * widened by paint.structure_margin, so the delta's late repaint leaves them whole.
+     *
+     * Args:
+     *     structures
+     *         The world's structure manager.
+     *     chunk
+     *         The chunk.
+     *
+     * Returns:
+     *     256 flags (x * 16 + z), true = leave alone.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public boolean[] structureColumns(
+            net.minecraft.world.level.StructureManager structures,
+            ChunkAccess chunk
+    ) {
+        boolean[] skip = new boolean[256];
+        int margin = settings.integer("paint.structure_margin");
+        int minX = chunk.getPos().getMinBlockX();
+        int minZ = chunk.getPos().getMinBlockZ();
+
+        for (net.minecraft.world.level.levelgen.structure.StructureStart start
+                : structures.startsForStructure(chunk.getPos(), structure -> true)) {
+            for (net.minecraft.world.level.levelgen.structure.StructurePiece piece : start.getPieces()) {
+                net.minecraft.world.level.levelgen.structure.BoundingBox box = piece.getBoundingBox();
+
+                for (int localX = 0; localX < 16; localX++) {
+                    for (int localZ = 0; localZ < 16; localZ++) {
+                        int x = minX + localX;
+                        int z = minZ + localZ;
+
+                        if (x >= box.minX() - margin && x <= box.maxX() + margin
+                                && z >= box.minZ() - margin && z <= box.maxZ() + margin) {
+                            skip[localX * 16 + localZ] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return skip;
     }
 
     /**
@@ -131,6 +192,14 @@ public final class DeltaPainter {
     public void paintSurface(
             ChunkAccess chunk
     ) {
+        paintSurface(chunk, null);
+    }
+
+    /** Same as above; columns marked in skip (x * 16 + z, may be null) are left alone. */
+    public void paintSurface(
+            ChunkAccess chunk,
+            boolean[] skip
+    ) {
         debug("surface", chunk);
 
         double threshold = settings.num("paint.surface_weight");
@@ -142,6 +211,10 @@ public final class DeltaPainter {
                 int x = chunk.getPos().getMinBlockX() + localX;
                 int z = chunk.getPos().getMinBlockZ() + localZ;
                 DeltaWorld.Cell cell = world.cell(x, z);
+
+                if (skip != null && skip[localX * 16 + localZ]) {
+                    continue;
+                }
 
                 if (cell == null) {
                     continue;
@@ -168,13 +241,13 @@ public final class DeltaPainter {
                     pos.set(x, top, z);
                 }
 
-                BlockState topBlock = topBlock(surface, x, z);
+                BlockState topBlock = topBlock(surface, x, z, palette(cell));
 
                 if (settings.flag("world.debug_log") && localX == 8 && localZ == 8) {
                     System.out.println("[lithodeltas-debug] paint " + x + " " + z + " top " + top + " was "
                             + chunk.getBlockState(pos.set(x, top, z)) + " -> " + topBlock + " surface " + surface);
                 }
-                BlockState soil = soilBlock(surface, x, z);
+                BlockState soil = soilBlock(surface, x, z, palette(cell));
 
                 for (int y = top; y > top - depth; y--) {
                     pos.set(x, y, z);
@@ -212,6 +285,15 @@ public final class DeltaPainter {
             WorldGenLevel level,
             ChunkAccess chunk
     ) {
+        flattenLand(level, chunk, null);
+    }
+
+    /** Same as above; columns marked in skip (x * 16 + z, may be null) are left alone. */
+    public void flattenLand(
+            WorldGenLevel level,
+            ChunkAccess chunk,
+            boolean[] skip
+    ) {
         double threshold = settings.num("paint.flatten_weight");
         int above = settings.integer("paint.flatten_above");
         int below = settings.integer("paint.flatten_below");
@@ -225,6 +307,10 @@ public final class DeltaPainter {
                 int z = chunk.getPos().getMinBlockZ() + localZ;
                 DeltaWorld.Cell cell = world.cell(x, z);
 
+                if (skip != null && skip[localX * 16 + localZ]) {
+                    continue;
+                }
+
                 if (cell == null || cell.weight() < threshold || !cell.raster().isLand(cell.index())) {
                     continue;
                 }
@@ -236,7 +322,7 @@ public final class DeltaPainter {
                 }
 
                 int planned = Math.round(cell.raster().top()[cell.index()]);
-                BlockState soil = soilBlock(surface, x, z);
+                BlockState soil = soilBlock(surface, x, z, palette(cell));
 
                 for (int y = planned + 1; y <= planned + above; y++) {
                     BlockState here = level.getBlockState(pos.set(x, y, z));
@@ -314,7 +400,7 @@ public final class DeltaPainter {
                 }
 
                 int floor = (int) Math.floor(cell.raster().top()[cell.index()] + 0.5);
-                BlockState fill = soilBlock(surface, x, z);
+                BlockState fill = soilBlock(surface, x, z, palette(cell));
 
                 for (int y = floor - fillDepth; y <= Math.min(floor, waterTop); y++) {
                     pos.set(x, y, z);
@@ -358,6 +444,15 @@ public final class DeltaPainter {
             WorldGenLevel level,
             ChunkAccess chunk
     ) {
+        plant(level, chunk, null);
+    }
+
+    /** Same as above; columns marked in skip (x * 16 + z, may be null) are left alone. */
+    public void plant(
+            WorldGenLevel level,
+            ChunkAccess chunk,
+            boolean[] skip
+    ) {
         debug("plants", chunk);
 
         double threshold = settings.num("paint.surface_weight");
@@ -369,6 +464,10 @@ public final class DeltaPainter {
                 int x = chunk.getPos().getMinBlockX() + localX;
                 int z = chunk.getPos().getMinBlockZ() + localZ;
                 DeltaWorld.Cell cell = world.cell(x, z);
+
+                if (skip != null && skip[localX * 16 + localZ]) {
+                    continue;
+                }
 
                 if (cell == null || cell.weight() < threshold) {
                     continue;
@@ -450,6 +549,10 @@ public final class DeltaPainter {
                 System.out.println("[lithodeltas-debug] tree " + x + " " + z + " biome has no trees: " + biome);
             }
 
+            return;
+        }
+
+        if (biome.is(world.tag("world.dense_tree_tag")) && hash(x, z, 17) >= settings.num("world.dense_tree_keep")) {
             return;
         }
 
@@ -581,6 +684,55 @@ public final class DeltaPainter {
     }
 
     /**
+     * Which block settings a delta uses: "paint.cold." for deltas inheriting a cold biome
+     * (paint.cold_tag), else "paint.".
+     *
+     * Args:
+     *     cell
+     *         The delta cell.
+     *
+     * Returns:
+     *     The settings prefix.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private String palette(
+            DeltaWorld.Cell cell
+    ) {
+        return world.inheritsTag(cell.raster(), "paint.cold_tag") ? "paint.cold." : "paint.";
+    }
+
+    /**
+     * A block setting key in a palette, falling back to the normal "paint." key when the
+     * palette does not set it.
+     *
+     * Args:
+     *     palette
+     *         Settings prefix.
+     *     name
+     *         Key name after the prefix.
+     *
+     * Returns:
+     *     The full key.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private String key(
+            String palette,
+            String name
+    ) {
+        return settings.has(palette + name) ? palette + name : "paint." + name;
+    }
+
+    /**
      * The top block for a lab surface.
      *
      * Args:
@@ -590,6 +742,8 @@ public final class DeltaPainter {
      *         Block x.
      *     z
      *         Block z.
+     *     palette
+     *         Settings prefix for the blocks ("paint." or "paint.cold.").
      *
      * Returns:
      *     The block.
@@ -603,33 +757,34 @@ public final class DeltaPainter {
     private BlockState topBlock(
             byte surface,
             int x,
-            int z
+            int z,
+            String palette
     ) {
         if (surface == TerrainMap.GRASS) {
-            return block("paint.grass");
+            return block(key(palette, "grass"));
         }
 
         if (surface == TerrainMap.MARSH) {
             double mix = settings.num("paint.marsh_patchiness");
             double value = patch(x, z, "paint.marsh_patch_scale") * (1 - mix) + hash(x, z, 11) * mix;
 
-            return pick("paint.marsh_tops", value);
+            return pick(key(palette, "marsh_tops"), value);
         }
 
         if (surface == TerrainMap.SAND) {
-            return block("paint.sand");
+            return block(key(palette, "sand"));
         }
 
         if (surface == TerrainMap.POND) {
-            return block("paint.pond_floor");
+            return block(key(palette, "pond_floor"));
         }
 
         if (surface == TerrainMap.CHANNEL) {
             return patch(x, z, "paint.floor_patch_scale") < settings.num("paint.channel_gravel_share")
-                    ? block("paint.channel_floor_alt") : block("paint.channel_floor");
+                    ? block(key(palette, "channel_floor_alt")) : block(key(palette, "channel_floor"));
         }
 
-        return block("paint.sea_floor");
+        return block(key(palette, "sea_floor"));
     }
 
     /**
@@ -642,6 +797,8 @@ public final class DeltaPainter {
      *         Block x.
      *     z
      *         Block z.
+     *     palette
+     *         Settings prefix for the blocks ("paint." or "paint.cold.").
      *
      * Returns:
      *     The block.
@@ -655,17 +812,18 @@ public final class DeltaPainter {
     private BlockState soilBlock(
             byte surface,
             int x,
-            int z
+            int z,
+            String palette
     ) {
         if (surface == TerrainMap.GRASS || surface == TerrainMap.MARSH) {
-            return block("paint.soil_grass");
+            return block(key(palette, "soil_grass"));
         }
 
         if (surface == TerrainMap.POND) {
-            return block("paint.pond_floor");
+            return block(key(palette, "pond_floor"));
         }
 
-        return block("paint.soil_sand");
+        return block(key(palette, "soil_sand"));
     }
 
     /**
@@ -706,6 +864,8 @@ public final class DeltaPainter {
      *         Block x.
      *     z
      *         Block z.
+     *     palette
+     *         Settings prefix for the blocks ("paint." or "paint.cold.").
      *
      * Returns:
      *     The block.

@@ -231,13 +231,35 @@ public final class DeltaSettings {
     }
 
     /**
-     * All settings as a sorted map.
+     * Whether a setting exists.
+     *
+     * Args:
+     *     key
+     *         Setting key.
+     *
+     * Returns:
+     *     True if set.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public boolean has(
+            String key
+    ) {
+        return values.containsKey(key);
+    }
+
+    /**
+     * All settings as a sorted copy.
      *
      * Args:
      *     None
      *
      * Returns:
-     *     A copy of every key and value.
+     *     The copy.
      *
      * Side effects:
      *     None

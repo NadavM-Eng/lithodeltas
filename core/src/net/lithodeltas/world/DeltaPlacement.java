@@ -380,8 +380,10 @@ public final class DeltaPlacement {
         fillGaps(source, top, kind, surface, weight, width, depth);
         smoothTops(top, source, width, depth);
         keepWaterLevels(top, source, kind);
+        smoothOutline(top, source, kind, surface, vegetation, width, depth);
         removeSpecks(top, source, kind, width, depth);
         addShores(source, top, kind, surface, vegetation, width, depth);
+        thinTreesNearSea(source, kind, vegetation, boxX, boxZ, width, depth);
         float[] realTop = new float[size];
         float[] blend = new float[size];
         float[] valley = valleyField(source, width, depth);
@@ -402,8 +404,11 @@ public final class DeltaPlacement {
         Vec2 upstream = biomeSamples.get(0);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
+        Vec2 seaSample = mouth.position().add(mouth.seaDirection().scale(settings.num("placement.sea_biome_distance")));
+        Vec2 riverSample = frame.toWorld(0, -settings.num("placement.river_biome_upstream"));
+
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
-                carveOnly, realTop, blend, valley, landContinents, biomeSamples);
+                carveOnly, realTop, blend, valley, landContinents, biomeSamples, seaSample, riverSample);
     }
 
     /**
@@ -690,6 +695,176 @@ public final class DeltaPlacement {
                 surface[index] = TerrainMap.SAND;
                 double terrace = waterTop - 1 - Math.floor((toLand[index] - 1) / underStep);
                 top[index] = (float) Math.min(top[index], terrace);
+            }
+        }
+    }
+
+    /**
+     * Fewer trees toward the sea: a tree cell closer than tree_sea_fade blocks to open sea keeps
+     * its tree only with a chance growing from tree_sea_min_share at the shore to 1.
+     *
+     * Args:
+     *     source
+     *         Which cells belong to the delta.
+     *     kind
+     *         0 land, 1 inland water, 2 sea.
+     *     vegetation
+     *         Lab vegetation codes (trees removed in place).
+     *     boxX
+     *         Box west edge (for a position-based random).
+     *     boxZ
+     *         Box north edge.
+     *     width
+     *         Box width.
+     *     depth
+     *         Box depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Changes vegetation in place.
+     *
+     * Raises:
+     *     None
+     */
+    private void thinTreesNearSea(
+            boolean[] source,
+            byte[] kind,
+            byte[] vegetation,
+            int boxX,
+            int boxZ,
+            int width,
+            int depth
+    ) {
+        double fade = settings.num("placement.tree_sea_fade");
+        double minShare = settings.num("placement.tree_sea_min_share");
+        boolean[] sea = new boolean[kind.length];
+
+        for (int index = 0; index < kind.length; index++) {
+            sea[index] = source[index] && kind[index] == 2;
+        }
+
+        float[] toSea = net.lithodeltas.delta.DistanceField.compute(sea, width, depth);
+
+        for (int index = 0; index < kind.length; index++) {
+            if (vegetation[index] != TerrainMap.VEG_TREE || toSea[index] >= fade) {
+                continue;
+            }
+
+            double keep = minShare + (1 - minShare) * toSea[index] / fade;
+            long hash = (index % width + boxX) * 341873128712L ^ (index / width + boxZ) * 132897987541L;
+            double roll = ((hash ^ (hash >>> 29)) * 0x9E3779B97F4A7C15L >>> 11) / (double) (1L << 53);
+
+            if (roll >= keep) {
+                vegetation[index] = TerrainMap.VEG_BUSH;
+            }
+        }
+    }
+
+    /**
+     * Round off the delta's sea outline: a land or sea cell takes whichever of the two is
+     * the majority within outline_radius blocks, so the coast becomes gradual curves instead
+     * of a jagged block-by-block edge. Channels and ponds are never changed and do not vote.
+     *
+     * Args:
+     *     top
+     *         Heights (changed where a cell flips).
+     *     source
+     *         Which cells belong to the delta.
+     *     kind
+     *         0 land, 1 inland water, 2 sea (changed where a cell flips).
+     *     surface
+     *         Lab surface codes (changed where a cell flips).
+     *     vegetation
+     *         Lab vegetation codes (cleared where a cell flips).
+     *     width
+     *         Box width.
+     *     depth
+     *         Box depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Changes the arrays in place.
+     *
+     * Raises:
+     *     None
+     */
+    private void smoothOutline(
+            float[] top,
+            boolean[] source,
+            byte[] kind,
+            byte[] surface,
+            byte[] vegetation,
+            int width,
+            int depth
+    ) {
+        int radius = settings.integer("placement.outline_radius");
+
+        for (int pass = 0; pass < settings.integer("placement.outline_passes"); pass++) {
+            byte[] kindBefore = kind.clone();
+            float[] topBefore = top.clone();
+            byte[] surfaceBefore = surface.clone();
+
+            for (int row = radius; row < depth - radius; row++) {
+                for (int column = radius; column < width - radius; column++) {
+                    int index = row * width + column;
+
+                    if (!source[index] || kindBefore[index] == 1) {
+                        continue;
+                    }
+
+                    int land = 0;
+                    int sea = 0;
+                    float landTop = 0;
+                    float seaTop = 0;
+                    int[] landSurfaces = new int[8];
+
+                    for (int dz = -radius; dz <= radius; dz++) {
+                        for (int dx = -radius; dx <= radius; dx++) {
+                            if (dx * dx + dz * dz > radius * radius) {
+                                continue;
+                            }
+
+                            int other = index + dz * width + dx;
+
+                            if (!source[other] || kindBefore[other] == 1) {
+                                continue;
+                            }
+
+                            if (kindBefore[other] == 0) {
+                                land++;
+                                landTop += topBefore[other];
+                                landSurfaces[Math.max(0, Math.min(7, surfaceBefore[other]))]++;
+                            } else {
+                                sea++;
+                                seaTop += topBefore[other];
+                            }
+                        }
+                    }
+
+                    if (kindBefore[index] == 2 && land > sea) {
+                        int best = TerrainMap.SAND;
+
+                        for (int code = 0; code < landSurfaces.length; code++) {
+                            if (landSurfaces[code] > landSurfaces[best]) {
+                                best = code;
+                            }
+                        }
+
+                        kind[index] = 0;
+                        top[index] = Math.round(landTop / land);
+                        surface[index] = (byte) best;
+                        vegetation[index] = TerrainMap.VEG_NONE;
+                    } else if (kindBefore[index] == 0 && sea > land) {
+                        kind[index] = 2;
+                        top[index] = seaTop / sea;
+                        surface[index] = TerrainMap.SEA;
+                        vegetation[index] = TerrainMap.VEG_NONE;
+                    }
+                }
             }
         }
     }

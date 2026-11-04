@@ -93,6 +93,7 @@ public final class DeltaLocator {
             int threads
     ) {
         this.world = world;
+        world.useBiomeSource(source, climate);
         this.source = source;
         this.climate = climate;
         this.threads = threads > 0 ? threads : Math.max(1, Runtime.getRuntime().availableProcessors() - 2);
@@ -157,6 +158,10 @@ public final class DeltaLocator {
                         }
 
                         Holder<Biome> biome = world.deltaBiome(mouth, source, climate);
+
+                        if (!world.allowsDelta(mouth, source, climate)) {
+                            continue;
+                        }
 
                         if (wanted == null || wanted.test(biome)) {
                             found.add(new Found(mouth, biome, distance));
@@ -234,7 +239,7 @@ public final class DeltaLocator {
                         boolean inside = Math.abs(mouth.position().x() - originX) <= distance
                                 && Math.abs(mouth.position().z() - originZ) <= distance;
 
-                        if (inside) {
+                        if (inside && world.allowsDelta(mouth, source, climate)) {
                             double away = Math.hypot(mouth.position().x() - originX, mouth.position().z() - originZ);
 
                             found.add(new Found(mouth, world.deltaBiome(mouth, source, climate), away));

@@ -71,6 +71,8 @@ public final class DeltaWorld {
     private final TerrainSampler sampler;
     private final DeltaPainter painter;
     private final double valleyFloorNoise;
+    private volatile net.minecraft.world.level.biome.BiomeSource biomeSource;
+    private volatile Climate.Sampler biomeClimate;
 
     /** Settings loaded from the three config files. */
     public record Settings(
@@ -624,6 +626,160 @@ public final class DeltaWorld {
         long key = ((long) raster.minX() << 32) ^ (raster.minZ() & 0xffffffffL);
 
         return plans.biomes.computeIfAbsent(key, ignored -> firstLandBiome(raster.biomeSamples(), source, sampler));
+    }
+
+    /**
+     * The biome that colours a delta's water when paint.water_biome = surrounding: the sea's
+     * biome in front of the mouth for sea water, the river's biome upstream for channels and
+     * ponds.
+     *
+     * Args:
+     *     raster
+     *         The delta.
+     *     sea
+     *         True for sea water, false for channels and ponds.
+     *     source
+     *         The world's biome source.
+     *     sampler
+     *         Climate sampler.
+     *
+     * Returns:
+     *     The biome holder.
+     *
+     * Side effects:
+     *     Caches the result.
+     *
+     * Raises:
+     *     None
+     */
+    public net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> waterBiome(
+            DeltaRaster raster,
+            boolean sea,
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler sampler
+    ) {
+        long key = (((long) raster.minX() << 32) ^ (raster.minZ() & 0xffffffffL)) * 31 + (sea ? 1 : 2);
+
+        return plans.waterBiomes.computeIfAbsent(key, ignored -> {
+            net.lithodeltas.delta.Vec2 point = sea ? raster.seaSample() : raster.riverSample();
+            int y = settings.world().integer("paint.biome_sample_y");
+
+            return source.getNoiseBiome((int) Math.floor(point.x()) >> 2, y >> 2, (int) Math.floor(point.z()) >> 2, sampler);
+        });
+    }
+
+    /**
+     * Remember the world's biome source (the first time any chunk gets its biomes), so
+     * planning can skip mouths whose delta would inherit no real land biome.
+     *
+     * Args:
+     *     source
+     *         The world's biome source.
+     *     sampler
+     *         Climate sampler.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Stores them once.
+     *
+     * Raises:
+     *     None
+     */
+    public void useBiomeSource(
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler sampler
+    ) {
+        if (biomeSource == null) {
+            biomeClimate = sampler;
+            biomeSource = source;
+        }
+    }
+
+    /**
+     * Whether a mouth may get a delta at all: its inherited biome must be real land (not
+     * beach, ocean or river within the sample range) and not in paint.no_delta_tag.
+     *
+     * Args:
+     *     mouth
+     *         The mouth.
+     *     source
+     *         The world's biome source.
+     *     climate
+     *         Climate sampler.
+     *
+     * Returns:
+     *     True if allowed.
+     *
+     * Side effects:
+     *     Caches the inherited biome.
+     *
+     * Raises:
+     *     None
+     */
+    public boolean allowsDelta(
+            RiverMouth mouth,
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler climate
+    ) {
+        net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome = deltaBiome(mouth, source, climate);
+        net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> skip = tag("paint.biome_skip_tag");
+        net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> never = tag("paint.no_delta_tag");
+
+        return !biome.is(skip) && !biome.is(never);
+    }
+
+    /**
+     * Whether a delta's inherited land biome is in the tag named by a setting (false until
+     * the world's biome source is known).
+     *
+     * Args:
+     *     raster
+     *         The delta.
+     *     key
+     *         Setting key naming the tag.
+     *
+     * Returns:
+     *     True if it is.
+     *
+     * Side effects:
+     *     Looks up and caches the inherited biome.
+     *
+     * Raises:
+     *     None
+     */
+    public boolean inheritsTag(
+            DeltaRaster raster,
+            String key
+    ) {
+        if (biomeSource == null) {
+            return false;
+        }
+
+        return landBiome(raster, biomeSource, biomeClimate).is(tag(key));
+    }
+
+    /**
+     * A biome tag named by a setting.
+     *
+     * Args:
+     *     key
+     *         Setting key.
+     *
+     * Returns:
+     *     The tag key.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> tag(
+            String key
+    ) {
+        return net.minecraft.tags.TagKey.create(Registries.BIOME, Identifier.parse(settings.world().text(key)));
     }
 
     /**
@@ -1314,6 +1470,10 @@ public final class DeltaWorld {
     private java.util.Optional<DeltaRaster> plan(
             RiverMouth mouth
     ) {
+        if (biomeSource != null && !allowsDelta(mouth, biomeSource, biomeClimate)) {
+            return java.util.Optional.empty();
+        }
+
         try {
             DeltaSettings lab = scaledToRiver(mouth.width());
             long deltaSeed = plans.seed ^ (Math.round(mouth.position().x()) * 341873128712L)
@@ -1370,8 +1530,21 @@ public final class DeltaWorld {
             double start = settings.lab().num("channel.main.width_start");
             double end = settings.lab().num("channel.main.width_end");
             overrides.put("channel.main.width_start", Double.toString(riverWidth));
-            overrides.put("channel.main.width_end", Double.toString(riverWidth * end / start));
+            overrides.put("channel.main.width_end", Double.toString(riverWidth * end / start
+                    * world.num("world.main_channel_end_ratio")));
         }
+
+        // The first split starts a multiple of the river's width before the coast (the lab
+        // multiplies its inland range by the size multiplier, so divide that back out).
+        double size = settings.lab().num("delta.size_multiplier") * factor;
+        double inlandMin = world.num("world.inland_min_widths") * riverWidth / size;
+        double inlandMax = world.num("world.inland_max_widths") * riverWidth / size;
+        double extra = Math.max(0, inlandMax - settings.lab().num("delta.inland.max"));
+
+        overrides.put("delta.inland.min", Double.toString(inlandMin));
+        overrides.put("delta.inland.max", Double.toString(inlandMax));
+        overrides.put("delta.total.min", Double.toString(settings.lab().num("delta.total.min") + extra / 2));
+        overrides.put("delta.total.max", Double.toString(settings.lab().num("delta.total.max") + extra));
         overrides.put("veg.tree_chance_delta", world.text("world.tree_chance"));
 
         overrides.put("veg.tree_chance_delta",
@@ -1395,6 +1568,8 @@ public final class DeltaWorld {
         private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
                 new ConcurrentHashMap<>();
         private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> mouthBiomes =
+                new ConcurrentHashMap<>();
+        private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> waterBiomes =
                 new ConcurrentHashMap<>();
         private final Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,
                 List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>>> trees =

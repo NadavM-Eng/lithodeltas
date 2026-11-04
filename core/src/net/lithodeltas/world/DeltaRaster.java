@@ -59,7 +59,9 @@ public record DeltaRaster(
         float[] blend,
         float[] valley,
         double landContinents,
-        List<Vec2> biomeSamples
+        List<Vec2> biomeSamples,
+        Vec2 seaSample,
+        Vec2 riverSample
 ) {
 
     /**

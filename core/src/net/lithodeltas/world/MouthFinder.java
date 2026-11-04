@@ -379,7 +379,8 @@ public final class MouthFinder {
             return null;
         }
 
-        if (width > settings.num("mouths.max_river_width") || !isRiverChannel(line, coastIndex, step)) {
+        if (width > settings.num("mouths.max_river_width") || !isRiverChannel(line, coastIndex, step)
+                || !hasLandBanks(line, coastIndex, step, width)) {
             return null;
         }
 
@@ -540,6 +541,62 @@ public final class MouthFinder {
         }
 
         return -1;
+    }
+
+    /**
+     * Whether the river has dry land on both sides just upstream of the coast (a real river
+     * mouth, not a channel through open sea, a lagoon or a sandbank). At each of
+     * mouths.bank_check_distances, the ground beside each bank (river half width plus
+     * mouths.bank_land_offset) is checked; each side needs land at mouths.bank_land_min of them.
+     *
+     * Args:
+     *     line
+     *         Center line from upstream to the sea.
+     *     coastIndex
+     *         Index of the coast crossing.
+     *     step
+     *         Spacing of the line points in blocks.
+     *     width
+     *         River width.
+     *
+     * Returns:
+     *     True if both sides have enough land.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private boolean hasLandBanks(
+            List<Vec2> line,
+            int coastIndex,
+            double step,
+            double width
+    ) {
+        int landMinY = settings.integer("mouths.land_min_y");
+        double offset = width / 2 + settings.num("mouths.bank_land_offset");
+        int needed = settings.integer("mouths.bank_land_min");
+        int left = 0;
+        int right = 0;
+
+        for (String text : settings.text("mouths.bank_check_distances").split(",")) {
+            int index = coastIndex + (int) Math.round(Double.parseDouble(text.trim()) / step);
+
+            if (index + 1 >= line.size()) {
+                return false;
+            }
+
+            Vec2 point = line.get(index);
+            Vec2 across = line.get(index + 1).sub(point).normalized().perpendicular().scale(offset);
+            Vec2 a = point.add(across);
+            Vec2 b = point.sub(across);
+
+            left += sampler.groundHeight((int) Math.floor(a.x()), (int) Math.floor(a.z())) >= landMinY ? 1 : 0;
+            right += sampler.groundHeight((int) Math.floor(b.x()), (int) Math.floor(b.z())) >= landMinY ? 1 : 0;
+        }
+
+        return left >= needed && right >= needed;
     }
 
     /**
