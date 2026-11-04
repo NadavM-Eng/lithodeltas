@@ -18,7 +18,8 @@ import net.lithodeltas.delta.Vec2;
  *     weight
  *         Per column, 0 (real terrain) to 1 (delta terrain).
  *     top
- *         Per column, the y of the delta's top solid block (fractional; smoothed).
+ *         Per column, the y of the top solid block the delta asks for (fractional; in the
+ *         fade ring already blended with the real height).
  *     kind
  *         Per column, 0 land, 1 inland water (channel or pond), 2 sea.
  *     surface
@@ -27,6 +28,12 @@ import net.lithodeltas.delta.Vec2;
  *         Per column, the lab vegetation code (TerrainMap.VEG_*).
  *     carveOnly
  *         Per column, the delta may only lower the real terrain here (never raise it).
+ *     realTop
+ *         Per column, the sampled real ground height (where the delta blends into it).
+ *     blend
+ *         Per column, how much the game uses the delta's surface (top) instead of the real
+ *         terrain: 1 inside, falling to 0 only in a thin outer band where top is about the
+ *         real height.
  *     landContinents
  *         Continents value of the river's upstream land.
  *     biomeSample
@@ -43,6 +50,8 @@ public record DeltaRaster(
         byte[] surface,
         byte[] vegetation,
         boolean[] carveOnly,
+        float[] realTop,
+        float[] blend,
         double landContinents,
         Vec2 biomeSample
 ) {

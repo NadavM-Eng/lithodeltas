@@ -346,7 +346,7 @@ public final class DeltaPlacement {
             maxZ = Math.max(maxZ, cell[1]);
         }
 
-        int margin = fade + (int) Math.ceil(settings.num("placement.fade_edge_noise")) + 2;
+        int margin = settings.integer("placement.fade_max") + (int) Math.ceil(settings.num("placement.fade_edge_noise")) + 2;
         int boxX = (int) Math.floor(minX) - margin;
         int boxZ = (int) Math.floor(minZ) - margin;
         int width = (int) Math.ceil(maxX) - boxX + margin + 1;
@@ -380,13 +380,15 @@ public final class DeltaPlacement {
         keepWaterLevels(top, source, kind);
         removeSpecks(top, source, kind, width, depth);
         addShores(source, top, kind, surface, vegetation, width, depth);
-        fadeRing(source, top, kind, weight, carveOnly, width, depth, fade);
+        float[] realTop = new float[size];
+        float[] blend = new float[size];
+        fadeRing(source, top, kind, surface, weight, carveOnly, realTop, blend, boxX, boxZ, width, depth, fade);
 
         Vec2 upstream = biomeSamplePoint(frame, mouth);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
-                carveOnly, landContinents, upstream);
+                carveOnly, realTop, blend, landContinents, upstream);
     }
 
     /**
@@ -773,41 +775,53 @@ public final class DeltaPlacement {
     }
 
     /**
-     * Grow the fade ring outward from the delta (round, Euclidean-like distances).
+     * Blend the delta into the real terrain around it by HEIGHT (in-game report 2026-11-03:
+     * blending the terrain values directly made walls halfway through the fade).
      *
-     * Each ring cell takes the nearest delta cell's height and a weight that falls smoothly
-     * to 0 over fade blocks (times the delta cell's own weight). The fade distance is bent by
-     * placement.fade_edge_noise blocks of noise so the delta's outer edge is irregular, not a
-     * copy of the delta outline (blending into the surrounding terrain, 2026-11-03). Next to inland water the
-     * ring rises from the water surface placement.bank_fade_rise blocks per block, so the
-     * sides of the channel slope up gradually into the real banks. Next to the sea the ring keeps sloping down
-     * (placement.sea_fade_slope blocks per block, plus placement.sea_floor_noise blocks of
-     * uneven noise) toward the real sea floor.
+     * For every cell near the delta (and the delta's own partly-weighted cells, such as the
+     * fading upstream channel) the real ground height R is sampled. The delta's own wish
+     * for the cell (D: its height, a rising bank beside inland water, a falling sea floor) and
+     * R are mixed: H = R + (D - R) * w. The fade width is wide enough to keep the slope
+     * gentle: at least placement.fade_width, and |D - R| * 1.875 / placement.max_slope,
+     * up to placement.fade_max (1.875 is the steepest point of the smootherstep curve).
+     * The game then builds the surface at H; only in a thin outer band (blend weight) does it
+     * cross back to the real terrain, where H is already about R.
+     * Ring cells next to the delta's sea whose height ends near the water become sand
+     * (Lithosphere-style shores continuing along the old coast).
      *
      * Args:
      *     source
      *         Delta cells.
      *     top
-     *         Heights (ring cells are filled in).
+     *         Heights: the delta's wish in, the final height H out.
      *     kind
      *         0 land, 1 inland water, 2 sea (ring cells take the nearest delta cell's).
+     *     surface
+     *         Lab surfaces (shore ring cells become SAND).
      *     weight
-     *         Weights (ring cells are filled in).
+     *         Height weights (ring cells are filled in).
      *     carveOnly
-     *         Cells that may only lower the real terrain (around inland water and along the
-     *         fading upstream channel), so they never fill in the real river.
+     *         Cells that may only lower the real terrain.
+     *     realTop
+     *         Real ground heights (filled in where sampled).
+     *     blend
+     *         How much the game uses the delta surface instead of the real terrain (filled in).
+     *     boxX
+     *         Raster west edge (block x).
+     *     boxZ
+     *         Raster north edge (block z).
      *     width
      *         Raster width.
      *     depth
      *         Raster depth.
      *     fade
-     *         Fade width in blocks.
+     *         Smallest fade width in blocks.
      *
      * Returns:
      *     None
      *
      * Side effects:
-     *     Writes top, kind and weight.
+     *     Writes top, kind, surface, weight, carveOnly, realTop and blend.
      *
      * Raises:
      *     None
@@ -816,8 +830,13 @@ public final class DeltaPlacement {
             boolean[] source,
             float[] top,
             byte[] kind,
+            byte[] surface,
             float[] weight,
             boolean[] carveOnly,
+            float[] realTop,
+            float[] blend,
+            int boxX,
+            int boxZ,
             int width,
             int depth,
             int fade
@@ -855,41 +874,266 @@ public final class DeltaPlacement {
         float bankRise = (float) settings.num("placement.bank_fade_rise");
         double edgeAmount = settings.num("placement.fade_edge_noise");
         double edgeScale = settings.num("placement.fade_edge_noise_scale");
+        double fadeMax = settings.num("placement.fade_max");
+        double widthPerBlock = 1.875 / settings.num("placement.max_slope");
+        double blendBand = settings.num("placement.blend_band");
+        double sandBelow = settings.num("placement.ring_sand_below");
+        double sandAbove = settings.num("placement.ring_sand_above");
         net.lithodeltas.delta.ValueNoise edgeNoise =
                 new net.lithodeltas.delta.ValueNoise(settings.integer("placement.sea_floor_noise_seed") + 17);
         double noiseScale = settings.num("placement.sea_floor_noise_scale");
         double noiseAmount = settings.num("placement.sea_floor_noise");
         net.lithodeltas.delta.ValueNoise floorNoise =
                 new net.lithodeltas.delta.ValueNoise(settings.integer("placement.sea_floor_noise_seed"));
-        int offsetX = 0;
-        int offsetZ = 0;
+        boolean[] needed = new boolean[size];
 
         for (int index = 0; index < size; index++) {
-            if (source[index] || nearest[index] < 0 || distance[index] >= fade + edgeAmount) {
+            boolean ring = !source[index] && nearest[index] >= 0 && distance[index] < fadeMax + edgeAmount;
+            boolean partial = source[index] && weight[index] < 1;
+            needed[index] = ring || partial;
+        }
+
+        sampleRealHeights(needed, realTop, boxX, boxZ, width, depth);
+
+        for (int index = 0; index < size; index++) {
+            if (source[index]) {
+                if (weight[index] < 1) {
+                    top[index] = realTop[index] + (top[index] - realTop[index]) * weight[index];
+                    blend[index] = (float) smooth(Math.min(1, weight[index] / blendBand));
+                } else {
+                    blend[index] = 1;
+                }
+
+                continue;
+            }
+
+            if (!needed[index]) {
                 continue;
             }
 
             int from = nearest[index];
+            float wish;
+
+            if (kind[from] == 1) {
+                wish = bank + distance[index] * bankRise;
+            } else if (kind[from] == 2) {
+                double roughness = floorNoise.fbm2(index % width, index / width, noiseScale, 2);
+                wish = (float) (top[from] - distance[index] * seaSlope + roughness * noiseAmount);
+            } else {
+                wish = top[from];
+            }
+
+            double span = Math.min(fadeMax, Math.max(fade, Math.abs(wish - realTop[index]) * widthPerBlock));
             double wobble = edgeNoise.fbm2(index % width + 0.5, index / width + 0.5, edgeScale, 2) * edgeAmount;
-            double t = 1 - Math.max(0, distance[index] + wobble) / fade;
+            double t = 1 - Math.max(0, distance[index] + wobble) / span;
 
             if (t <= 0) {
                 continue;
             }
 
-
-            weight[index] = (float) (t * t * t * (t * (t * 6 - 15) + 10) * weight[from]);
+            double w = smooth(t) * weight[from];
+            weight[index] = (float) w;
             kind[index] = kind[from];
             carveOnly[index] = kind[from] == 1 || carveOnly[from];
+            top[index] = (float) (realTop[index] + (wish - realTop[index]) * w);
+            blend[index] = (float) smooth(Math.min(1, w / blendBand));
 
-            if (kind[from] == 1) {
-                top[index] = bank + distance[index] * bankRise;
-            } else if (kind[from] == 2) {
-                double roughness = floorNoise.fbm2(index % width + offsetX, index / width + offsetZ, noiseScale, 2);
-                top[index] = (float) (top[from] - distance[index] * seaSlope + roughness * noiseAmount);
-            } else {
-                top[index] = top[from];
+            boolean shore = kind[from] == 2 && top[index] >= bank - sandBelow && top[index] <= bank + sandAbove;
+
+            if (shore) {
+                surface[index] = TerrainMap.SAND;
             }
+        }
+
+        smoothRing(source, top, blend, width, depth);
+    }
+
+    /**
+     * Smooth the fade's heights and blend weights (box blur over fade cells, delta cells held
+     * fixed). Where the nearest delta cell switches from one part of the delta to another, the
+     * fade's wished heights jump; unsmoothed this left straight walls of a few blocks along
+     * those seams (2026-11-03 headless test).
+     *
+     * Args:
+     *     source
+     *         Delta cells (kept as they are).
+     *     top
+     *         Heights (fade cells smoothed).
+     *     blend
+     *         Blend weights (fade cells smoothed).
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes top and blend.
+     *
+     * Raises:
+     *     None
+     */
+    private void smoothRing(
+            boolean[] source,
+            float[] top,
+            float[] blend,
+            int width,
+            int depth
+    ) {
+        int radius = settings.integer("placement.ring_smoothing_radius");
+
+        for (int pass = 0; pass < settings.integer("placement.ring_smoothing_passes"); pass++) {
+            for (float[] values : new float[][]{top, blend}) {
+                float[] copy = values.clone();
+                float[] rows = new float[values.length];
+
+                for (int row = 0; row < depth; row++) {
+                    for (int column = 0; column < width; column++) {
+                        float sum = 0;
+                        int count = 0;
+
+                        for (int d = -radius; d <= radius; d++) {
+                            int other = column + d;
+
+                            if (other >= 0 && other < width && blend[row * width + other] > 0) {
+                                sum += copy[row * width + other];
+                                count++;
+                            }
+                        }
+
+                        rows[row * width + column] = count == 0 ? copy[row * width + column] : sum / count;
+                    }
+                }
+
+                for (int row = 0; row < depth; row++) {
+                    for (int column = 0; column < width; column++) {
+                        int index = row * width + column;
+
+                        if (source[index] || blend[index] <= 0) {
+                            continue;
+                        }
+
+                        float sum = 0;
+                        int count = 0;
+
+                        for (int d = -radius; d <= radius; d++) {
+                            int other = row + d;
+
+                            if (other >= 0 && other < depth && blend[other * width + column] > 0) {
+                                sum += rows[other * width + column];
+                                count++;
+                            }
+                        }
+
+                        values[index] = count == 0 ? values[index] : sum / count;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Smootherstep: 0 at 0, 1 at 1, flat at both ends.
+     *
+     * Args:
+     *     t
+     *         Value in 0..1.
+     *
+     * Returns:
+     *     The eased value.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static double smooth(
+            double t
+    ) {
+        return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    /**
+     * Sample the real ground height on a coarse grid (placement.real_height_step) around the
+     * needed cells, in parallel, and interpolate it to every needed cell.
+     *
+     * Args:
+     *     needed
+     *         Cells that need the real height.
+     *     realTop
+     *         Output heights.
+     *     boxX
+     *         Raster west edge.
+     *     boxZ
+     *         Raster north edge.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes realTop.
+     *
+     * Raises:
+     *     None
+     */
+    private void sampleRealHeights(
+            boolean[] needed,
+            float[] realTop,
+            int boxX,
+            int boxZ,
+            int width,
+            int depth
+    ) {
+        int step = settings.integer("placement.real_height_step");
+        int columns = width / step + 2;
+        int rows = depth / step + 2;
+        boolean[] node = new boolean[columns * rows];
+
+        for (int index = 0; index < needed.length; index++) {
+            if (!needed[index]) {
+                continue;
+            }
+
+            int column = (index % width) / step;
+            int row = (index / width) / step;
+
+            node[row * columns + column] = true;
+            node[row * columns + column + 1] = true;
+            node[(row + 1) * columns + column] = true;
+            node[(row + 1) * columns + column + 1] = true;
+        }
+
+        float[] height = new float[columns * rows];
+        java.util.stream.IntStream.range(0, columns * rows).parallel().forEach(nodeIndex -> {
+            if (node[nodeIndex]) {
+                int x = boxX + (nodeIndex % columns) * step;
+                int z = boxZ + (nodeIndex / columns) * step;
+                height[nodeIndex] = sampler.groundHeight(x, z);
+            }
+        });
+
+        for (int index = 0; index < needed.length; index++) {
+            if (!needed[index]) {
+                continue;
+            }
+
+            double gx = (double) (index % width) / step;
+            double gz = (double) (index / width) / step;
+            int column = (int) gx;
+            int row = (int) gz;
+            double fx = gx - column;
+            double fz = gz - row;
+            double north = height[row * columns + column] * (1 - fx) + height[row * columns + column + 1] * fx;
+            double south = height[(row + 1) * columns + column] * (1 - fx) + height[(row + 1) * columns + column + 1] * fx;
+
+            realTop[index] = (float) (north * (1 - fz) + south * fz);
         }
     }
 

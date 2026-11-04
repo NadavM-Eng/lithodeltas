@@ -90,10 +90,11 @@ public final class DeltaDensity implements DensityFunction {
     /**
      * Value at a block: the real terrain value blended with the delta's.
      *
-     * For the terrain itself, the real value is first clamped to +-world.density_clamp, the
-     * same range as the delta's own value, so the blend works like blending two surface
-     * heights. (Unclamped, deep real values flipped single blocks at the delta's surface
-     * where the weight was just under 1: the "random blocks" of 0.4.1.)
+     * For the terrain itself the delta's surface height (top) is already blended with the
+     * real ground height during planning, so here the game mostly just builds that surface;
+     * only in a thin outer band (column.blend below 1, where top is about the real height)
+     * does it cross back to the real terrain value. Deep below the surface the real terrain
+     * is kept (caves).
      *
      * Args:
      *     context
@@ -130,16 +131,22 @@ public final class DeltaDensity implements DensityFunction {
             return real;
         }
 
-        double base = real;
-
-        if (kind == Kind.FINAL) {
-            double limit = world.densityClamp();
-            base = Math.max(-limit, Math.min(limit, real));
+        if (kind != Kind.FINAL) {
+            return real + (target - real) * column.weight();
         }
 
-        double blended = base + (target - base) * column.weight();
+        double deep = world.keepRealBelow();
+        int y = context.blockY();
 
-        if (kind == Kind.FINAL && column.carveOnly()) {
+        if (y < Math.min(column.top(), column.realTop()) - deep && column.blend() < 1) {
+            return real;
+        }
+
+        double limit = world.densityClamp();
+        double clamped = Math.max(-limit, Math.min(limit, real));
+        double blended = clamped + (target - clamped) * column.blend();
+
+        if (column.carveOnly()) {
             return Math.min(real, blended);
         }
 

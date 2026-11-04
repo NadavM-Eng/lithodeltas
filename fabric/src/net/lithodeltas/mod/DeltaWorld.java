@@ -39,6 +39,8 @@ public final class DeltaWorld {
             float top,
             boolean land,
             boolean carveOnly,
+            float realTop,
+            float blend,
             double landContinents
     ) {
     }
@@ -51,7 +53,7 @@ public final class DeltaWorld {
     ) {
     }
 
-    private static final Column NONE = new Column(0, 0, false, false, 0);
+    private static final Column NONE = new Column(0, 0, false, false, 0, 0, 0);
     private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
     private static final Map<RandomState, DeltaWorld> WORLDS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -602,6 +604,25 @@ public final class DeltaWorld {
     }
 
     /**
+     * How far below the surface the real terrain (caves) is kept unchanged in the fade ring.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     Blocks.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public double keepRealBelow() {
+        return settings.world().num("world.keep_real_below");
+    }
+
+    /**
      * The delta values of a column (strongest delta wins where two overlap).
      *
      * Args:
@@ -645,7 +666,8 @@ public final class DeltaWorld {
 
             if (index >= 0 && raster.weight()[index] > best.weight()) {
                 best = new Column(raster.weight()[index], raster.top()[index], raster.isLand(index),
-                        raster.carveOnly()[index], raster.landContinents());
+                        raster.carveOnly()[index], raster.realTop()[index], raster.blend()[index],
+                        raster.landContinents());
             }
         }
 
@@ -963,9 +985,16 @@ public final class DeltaWorld {
         ) {
             int top = world.integer("world.ground_scan_top");
             int bottom = world.integer("world.ground_scan_bottom");
+            int coarse = world.integer("world.ground_scan_step");
 
-            for (int y = top; y > bottom; y--) {
+            for (int y = top; y > bottom; y -= coarse) {
                 if (finalDensity.compute(new DensityFunction.SinglePointContext(x, y, z)) > 0) {
+                    for (int fine = Math.min(top, y + coarse - 1); fine > y; fine--) {
+                        if (finalDensity.compute(new DensityFunction.SinglePointContext(x, fine, z)) > 0) {
+                            return fine;
+                        }
+                    }
+
                     return y;
                 }
             }

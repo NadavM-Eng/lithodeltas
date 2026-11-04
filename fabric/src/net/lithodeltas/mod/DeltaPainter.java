@@ -143,11 +143,16 @@ public final class DeltaPainter {
                 int z = chunk.getPos().getMinBlockZ() + localZ;
                 DeltaWorld.Cell cell = world.cell(x, z);
 
-                if (cell == null || cell.weight() < threshold) {
+                if (cell == null) {
                     continue;
                 }
 
                 byte surface = cell.raster().surface()[cell.index()];
+                boolean shoreSand = surface == TerrainMap.SAND && cell.weight() >= settings.num("paint.shore_weight");
+
+                if (cell.weight() < threshold && !shoreSand) {
+                    continue;
+                }
 
                 if (surface < 0) {
                     continue;
