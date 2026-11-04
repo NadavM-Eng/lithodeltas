@@ -852,6 +852,10 @@ public final class DeltaWorld {
         }
 
         overrides.put("delta.river_angle_max_degrees", world.text("world.river_angle_max_degrees"));
+        overrides.put("veg.tree_chance_delta", world.text("world.tree_chance"));
+
+        overrides.put("veg.tree_chance_delta",
+                Double.toString(settings.lab().num("veg.tree_chance_delta") * world.num("world.tree_density")));
 
         for (String key : world.text("world.lush_keys").split(",")) {
             String trimmed = key.trim();

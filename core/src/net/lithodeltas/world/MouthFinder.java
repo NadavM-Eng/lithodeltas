@@ -334,6 +334,10 @@ public final class MouthFinder {
             return null;
         }
 
+        if (width > settings.num("mouths.max_river_width") || !isRiverChannel(line, coastIndex, step)) {
+            return null;
+        }
+
         List<Vec2> centerLine = new ArrayList<>(line.subList(coastIndex, line.size()));
 
         return new RiverMouth(position, riverDirection, seaDirection, width, centerLine);
@@ -491,6 +495,53 @@ public final class MouthFinder {
         }
 
         return -1;
+    }
+
+    /**
+     * Whether there really is a river channel upstream of the mouth: the exact ground on the
+     * center line is below the water surface at each of the mouths.channel_check_distances
+     * (blocks upstream). Rejects places where the rivers noise crosses the coast but no river
+     * was carved (2026-11-03 in-game report: a delta "not coming from a river").
+     *
+     * Args:
+     *     line
+     *         Center line points ordered from sea to inland.
+     *     coastIndex
+     *         Index of the mouth in line.
+     *     step
+     *         Spacing between line points in blocks.
+     *
+     * Returns:
+     *     True if every checked point is under water.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private boolean isRiverChannel(
+            List<Vec2> line,
+            int coastIndex,
+            double step
+    ) {
+        int landMinY = settings.integer("mouths.land_min_y");
+
+        for (String text : settings.text("mouths.channel_check_distances").split(",")) {
+            int index = coastIndex + (int) Math.round(Double.parseDouble(text.trim()) / step);
+
+            if (index >= line.size()) {
+                return false;
+            }
+
+            Vec2 point = line.get(index);
+
+            if (sampler.groundHeight((int) Math.floor(point.x()), (int) Math.floor(point.z())) >= landMinY) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

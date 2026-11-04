@@ -359,6 +359,10 @@ public final class DeltaPainter {
         java.util.List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>> trees = world.treesOf(biome);
 
         if (trees.isEmpty()) {
+            if (settings.flag("world.debug_log")) {
+                System.out.println("[lithodeltas-debug] tree " + x + " " + z + " biome has no trees: " + biome);
+            }
+
             return;
         }
 
@@ -366,7 +370,11 @@ public final class DeltaPainter {
                 trees.get(Math.min(trees.size() - 1, (int) (hash(x, z, 13) * trees.size())));
         net.minecraft.util.RandomSource random = net.minecraft.util.RandomSource.create(
                 (long) x * 341873128712L ^ (long) z * 132897987541L);
-        tree.place(level, generator, random, new BlockPos(x, y, z));
+        boolean placed = tree.place(level, generator, random, new BlockPos(x, y, z));
+
+        if (settings.flag("world.debug_log")) {
+            System.out.println("[lithodeltas-debug] tree " + x + " " + z + " placed " + placed + " of " + trees.size());
+        }
     }
 
     /**

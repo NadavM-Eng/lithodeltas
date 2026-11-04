@@ -378,7 +378,7 @@ public final class DeltaPlacement {
         addShores(source, top, kind, surface, vegetation, width, depth);
         fadeRing(source, top, kind, weight, width, depth, fade);
 
-        Vec2 upstream = frame.toWorld(0, -settings.num("placement.biome_sample_upstream"));
+        Vec2 upstream = biomeSamplePoint(frame, mouth);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
@@ -518,7 +518,8 @@ public final class DeltaPlacement {
      * Lithosphere-style sandy shores on the delta's sea edge: delta land within
      * placement.shore_width blocks of the sea becomes sand, rising from the water in steps of
      * one block every placement.shore_step blocks; the sea floor within
-     * placement.shore_underwater blocks of land is sand too.
+     * placement.shore_underwater blocks of land is sand too, going down in terraces of one block
+     * every placement.shore_underwater_step blocks.
      *
      * Args:
      *     source
@@ -567,6 +568,7 @@ public final class DeltaPlacement {
         double shoreWidth = settings.num("placement.shore_width");
         double step = settings.num("placement.shore_step");
         double underwater = settings.num("placement.shore_underwater");
+        double underStep = settings.num("placement.shore_underwater_step");
         float waterTop = settings.integer("placement.water_top_y");
 
         for (int index = 0; index < top.length; index++) {
@@ -578,8 +580,43 @@ public final class DeltaPlacement {
 
             if (sea[index] && toLand[index] <= underwater) {
                 surface[index] = TerrainMap.SAND;
+                double terrace = waterTop - 1 - Math.floor((toLand[index] - 1) / underStep);
+                top[index] = (float) Math.min(top[index], terrace);
             }
         }
+    }
+
+    /**
+     * Where the delta's land biome is read: on the river bank (beside the river, not in it,
+     * which has the river biome), on the side whose land is higher.
+     *
+     * Args:
+     *     frame
+     *         The bent river frame.
+     *     mouth
+     *         The real mouth (for the river width).
+     *
+     * Returns:
+     *     The sample point.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private Vec2 biomeSamplePoint(
+            RiverFrame frame,
+            RiverMouth mouth
+    ) {
+        double along = -settings.num("placement.biome_sample_upstream");
+        double across = mouth.width() / 2 + settings.num("placement.biome_sample_bank");
+        Vec2 left = frame.toWorld(across, along);
+        Vec2 right = frame.toWorld(-across, along);
+        int leftHeight = sampler.groundHeight((int) Math.floor(left.x()), (int) Math.floor(left.z()));
+        int rightHeight = sampler.groundHeight((int) Math.floor(right.x()), (int) Math.floor(right.z()));
+
+        return leftHeight >= rightHeight ? left : right;
     }
 
     /**
@@ -648,7 +685,9 @@ public final class DeltaPlacement {
      * Grow the fade ring outward from the delta (round, Euclidean-like distances).
      *
      * Each ring cell takes the nearest delta cell's height and a weight that falls smoothly
-     * to 0 over fade blocks (times the delta cell's own weight). Next to inland water the
+     * to 0 over fade blocks (times the delta cell's own weight). The fade distance is bent by
+     * placement.fade_edge_noise blocks of noise so the delta's outer edge is irregular, not a
+     * copy of the delta outline (blending into the surrounding terrain, 2026-11-03). Next to inland water the
      * ring rises from the water surface placement.bank_fade_rise blocks per block, so the
      * sides of the channel slope up gradually into the real banks. Next to the sea the ring keeps sloping down
      * (placement.sea_fade_slope blocks per block, plus placement.sea_floor_noise blocks of
@@ -719,6 +758,10 @@ public final class DeltaPlacement {
         float bank = settings.integer("placement.water_top_y");
         float seaSlope = (float) settings.num("placement.sea_fade_slope");
         float bankRise = (float) settings.num("placement.bank_fade_rise");
+        double edgeAmount = settings.num("placement.fade_edge_noise");
+        double edgeScale = settings.num("placement.fade_edge_noise_scale");
+        net.lithodeltas.delta.ValueNoise edgeNoise =
+                new net.lithodeltas.delta.ValueNoise(settings.integer("placement.sea_floor_noise_seed") + 17);
         double noiseScale = settings.num("placement.sea_floor_noise_scale");
         double noiseAmount = settings.num("placement.sea_floor_noise");
         net.lithodeltas.delta.ValueNoise floorNoise =
@@ -727,14 +770,20 @@ public final class DeltaPlacement {
         int offsetZ = 0;
 
         for (int index = 0; index < size; index++) {
-            if (source[index] || nearest[index] < 0 || distance[index] >= fade) {
+            if (source[index] || nearest[index] < 0 || distance[index] >= fade + edgeAmount) {
                 continue;
             }
 
             int from = nearest[index];
-            double t = 1 - distance[index] / fade;
+            double wobble = edgeNoise.fbm2(index % width + 0.5, index / width + 0.5, edgeScale, 2) * edgeAmount;
+            double t = 1 - Math.max(0, distance[index] + wobble) / fade;
 
-            weight[index] = (float) (t * t * (3 - 2 * t) * weight[from]);
+            if (t <= 0) {
+                continue;
+            }
+
+
+            weight[index] = (float) (t * t * t * (t * (t * 6 - 15) + 10) * weight[from]);
             kind[index] = kind[from];
             if (kind[from] == 1) {
                 top[index] = bank + distance[index] * bankRise;
