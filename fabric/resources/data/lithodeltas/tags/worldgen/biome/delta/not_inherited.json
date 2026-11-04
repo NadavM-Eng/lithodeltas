@@ -26,6 +26,10 @@
       "required": false
     },
     {
+      "id": "minecraft:stony_shore",
+      "required": false
+    },
+    {
       "id": "still_life:arctic_beach",
       "required": false
     },

@@ -5,6 +5,8 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +43,8 @@ import net.minecraft.world.level.biome.Biome;
 public final class DeltaCommands {
 
     private static final AtomicBoolean RUNNING = new AtomicBoolean();
+
+    private static final DateTimeFormatter SURVEY_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT);
 
     private DeltaCommands() {
     }
@@ -215,7 +219,9 @@ public final class DeltaCommands {
      *     1 if the survey started, 0 otherwise.
      *
      * Side effects:
-     *     Starts a thread; writes config/lithodeltas/surveys/survey_<seed>_<x>_<z>_<distance>.csv.
+     *     Starts a thread; writes
+     *     config/lithodeltas/surveys/survey_<seed>_<x>_<z>_<distance>_<yyyyMMdd-HHmmss>.csv
+     *     (the date and time keep every run; before 0.13.1 a repeated survey overwrote the last).
      *
      * Raises:
      *     None
@@ -245,8 +251,11 @@ public final class DeltaCommands {
                     progress -> report(source, progress, lastReport), () -> false);
             double seconds = (System.nanoTime() - start) / 1e9;
             Map<String, List<DeltaLocator.Found>> perBiome = new TreeMap<>();
+            String stamp = LocalDateTime.now().format(SURVEY_STAMP);
+            String fileName = String.format(Locale.ROOT, "survey_%d_%d_%d_%d_%s.csv",
+                    seed, originX, originZ, distance, stamp);
             Path file = FabricLoader.getInstance().getConfigDir().resolve("lithodeltas").resolve("surveys")
-                    .resolve(String.format(Locale.ROOT, "survey_%d_%d_%d_%d.csv", seed, originX, originZ, distance));
+                    .resolve(fileName);
 
             for (DeltaLocator.Found found : all) {
                 perBiome.computeIfAbsent(name(found.biome()), ignored -> new java.util.ArrayList<>()).add(found);
