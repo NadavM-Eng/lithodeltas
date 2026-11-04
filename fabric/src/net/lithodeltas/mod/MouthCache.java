@@ -29,7 +29,7 @@ import net.lithodeltas.world.RiverMouth;
  * starts a new file instead of reusing stale mouths.
  *
  * File format, one region per line:
- *     regionX regionZ count [x z riverDx riverDz seaDx seaDz width points px pz ...] ...
+ *     regionX regionZ count [x z riverDx riverDz seaDx seaDz coastX coastZ width points px pz ...] ...
  */
 public final class MouthCache {
 
@@ -61,7 +61,7 @@ public final class MouthCache {
             long seed,
             DeltaSettings settings
     ) {
-        this.file = folder.resolve(String.format(Locale.ROOT, "mouths_%d_%08x.txt", seed, fingerprint(settings)));
+        this.file = folder.resolve(String.format(Locale.ROOT, "mouths2_%d_%08x.txt", seed, fingerprint(settings)));
 
         if (!Files.exists(file)) {
             return;
@@ -133,6 +133,7 @@ public final class MouthCache {
             append(line, mouth.position());
             append(line, mouth.riverDirection());
             append(line, mouth.seaDirection());
+            append(line, mouth.coast());
             line.append(' ').append(mouth.width()).append(' ').append(mouth.centerLine().size());
 
             for (Vec2 point : mouth.centerLine()) {
@@ -188,6 +189,7 @@ public final class MouthCache {
             Vec2 position = new Vec2(Double.parseDouble(parts[at++]), Double.parseDouble(parts[at++]));
             Vec2 river = new Vec2(Double.parseDouble(parts[at++]), Double.parseDouble(parts[at++]));
             Vec2 sea = new Vec2(Double.parseDouble(parts[at++]), Double.parseDouble(parts[at++]));
+            Vec2 coast = new Vec2(Double.parseDouble(parts[at++]), Double.parseDouble(parts[at++]));
             double width = Double.parseDouble(parts[at++]);
             int points = Integer.parseInt(parts[at++]);
             List<Vec2> centerLine = new ArrayList<>();
@@ -196,7 +198,7 @@ public final class MouthCache {
                 centerLine.add(new Vec2(Double.parseDouble(parts[at++]), Double.parseDouble(parts[at++])));
             }
 
-            mouths.add(new RiverMouth(position, river, sea, width, List.copyOf(centerLine)));
+            mouths.add(new RiverMouth(position, river, sea, width, List.copyOf(centerLine), coast));
         }
 
         stored.put(((long) regionX << 32) ^ (regionZ & 0xffffffffL), List.copyOf(mouths));

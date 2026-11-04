@@ -1226,8 +1226,8 @@ public final class DeltaWorld {
         MouthFinder finder = new MouthFinder(sampler, settings.world());
 
         for (RiverMouth mouth : finder.find(minX - margin, minZ - margin, minX + size + margin, minZ + size + margin)) {
-            boolean ours = mouth.position().x() >= minX && mouth.position().x() < minX + size
-                    && mouth.position().z() >= minZ && mouth.position().z() < minZ + size;
+            boolean ours = mouth.coast().x() >= minX && mouth.coast().x() < minX + size
+                    && mouth.coast().z() >= minZ && mouth.coast().z() < minZ + size;
 
             if (ours) {
                 inside.add(mouth);

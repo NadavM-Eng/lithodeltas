@@ -36,6 +36,8 @@ public final class DeltaPainter {
     private final DeltaWorld world;
     private final DeltaSettings settings;
     private final Map<String, BlockState> blocks = new HashMap<>();
+    /** Set while the mod places its own delta trees (those are already thinned). */
+    private static final ThreadLocal<Boolean> OWN_TREE = new ThreadLocal<>();
     private final ValueNoise patches;
 
     /**
@@ -508,6 +510,43 @@ public final class DeltaPainter {
     }
 
     /**
+     * Whether a tree the land biome's own decoration wants to grow at a spot may grow: on
+     * delta land (weight at least paint.biome_tree_weight) only paint.biome_tree_keep of them
+     * grow; dense-forest biomes would otherwise cover the whole delta.
+     *
+     * Args:
+     *     x
+     *         Tree x.
+     *     z
+     *         Tree z.
+     *
+     * Returns:
+     *     True if the tree may grow.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public boolean allowsBiomeTree(
+            int x,
+            int z
+    ) {
+        if (Boolean.TRUE.equals(OWN_TREE.get())) {
+            return true;
+        }
+
+        DeltaWorld.Cell cell = world.cell(x, z);
+
+        if (cell == null || cell.weight() < settings.num("paint.biome_tree_weight")) {
+            return true;
+        }
+
+        return hash(x, z, 23) < settings.num("paint.biome_tree_keep");
+    }
+
+    /**
      * Grow one of the delta land biome's own trees (its tree features from the vegetation
      * step), so delta trees have the same shapes as the trees around it.
      *
@@ -560,7 +599,15 @@ public final class DeltaPainter {
                 trees.get(Math.min(trees.size() - 1, (int) (hash(x, z, 13) * trees.size())));
         net.minecraft.util.RandomSource random = net.minecraft.util.RandomSource.create(
                 (long) x * 341873128712L ^ (long) z * 132897987541L);
-        boolean placed = tree.place(level, generator, random, new BlockPos(x, y, z));
+        boolean placed;
+
+        OWN_TREE.set(Boolean.TRUE);
+
+        try {
+            placed = tree.place(level, generator, random, new BlockPos(x, y, z));
+        } finally {
+            OWN_TREE.remove();
+        }
 
         if (settings.flag("world.debug_log")) {
             System.out.println("[lithodeltas-debug] tree " + x + " " + z + " placed " + placed + " of " + trees.size());

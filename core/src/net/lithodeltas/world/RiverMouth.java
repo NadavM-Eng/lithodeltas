@@ -25,6 +25,7 @@ public record RiverMouth(
         Vec2 riverDirection,
         Vec2 seaDirection,
         double width,
-        List<Vec2> centerLine
+        List<Vec2> centerLine,
+        Vec2 coast
 ) {
 }

@@ -88,8 +88,8 @@ public final class MouthFinder {
                 continue;
             }
 
-            boolean inside = mouth.position().x() >= minX && mouth.position().x() < maxX
-                    && mouth.position().z() >= minZ && mouth.position().z() < maxZ;
+            boolean inside = mouth.coast().x() >= minX && mouth.coast().x() < maxX
+                    && mouth.coast().z() >= minZ && mouth.coast().z() < maxZ;
             boolean wideEnough = mouth.width() >= settings.num("mouths.min_river_width");
 
             if (inside && wideEnough && !isRepeat(mouth, mouths)) {
@@ -363,19 +363,35 @@ public final class MouthFinder {
         }
 
         coastIndex = refineWithBanks(line, coastIndex);
+        Vec2 coast = line.get(coastIndex);
+        double width = averageWidth(line, coastIndex, step);
+        boolean bay = false;
+
+        if (width <= settings.num("mouths.max_river_width") && !staysNarrow(line, coastIndex, step, width)) {
+            // The river opens into a bay, lagoon or strait before the noise coast: the delta
+            // goes where the narrow river really ends and grows out into that water.
+            coastIndex = riverEnd(line, coastIndex, step, width);
+
+            if (coastIndex < 0) {
+                return null;
+            }
+
+            width = averageWidth(line, coastIndex, step);
+            bay = true;
+        }
+
         Vec2 position = line.get(coastIndex);
         int upstreamSteps = (int) Math.round(settings.num("mouths.direction_distance") / step);
         Vec2 upstreamPoint = line.get(Math.min(line.size() - 1, coastIndex + upstreamSteps));
         Vec2 riverDirection = position.sub(upstreamPoint).normalized();
-        Vec2 seaDirection = seaDirection(position);
-        double width = averageWidth(line, coastIndex, step);
+        Vec2 seaDirection = bay ? riverDirection : seaDirection(position);
         double alignment = riverDirection.x() * seaDirection.x() + riverDirection.z() * seaDirection.z();
 
         if (alignment < settings.num("mouths.min_entry_alignment")) {
             return null;
         }
 
-        if (!staysInland(line, coastIndex, step)) {
+        if (!bay && !staysInland(line, coastIndex, step)) {
             return null;
         }
 
@@ -386,7 +402,7 @@ public final class MouthFinder {
 
         List<Vec2> centerLine = new ArrayList<>(line.subList(coastIndex, line.size()));
 
-        return new RiverMouth(position, riverDirection, seaDirection, width, centerLine);
+        return new RiverMouth(position, riverDirection, seaDirection, width, centerLine, coast);
     }
 
     /**
@@ -544,6 +560,96 @@ public final class MouthFinder {
     }
 
     /**
+     * Where the narrow river ends when it opens into a bay, lagoon or strait: the furthest
+     * downstream point (searching up to mouths.bay_search blocks upstream of the noise coast)
+     * whose own water is still narrow and from which the river stays narrow upstream.
+     *
+     * Args:
+     *     line
+     *         Center line (index 0 at sea).
+     *     coastIndex
+     *         Index of the noise coast crossing.
+     *     step
+     *         Distance between line points.
+     *     width
+     *         River width.
+     *
+     * Returns:
+     *     The new mouth index, or -1 if the river is never narrow (no river, just sea).
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private int riverEnd(
+            List<Vec2> line,
+            int coastIndex,
+            double step,
+            double width
+    ) {
+        int last = Math.min(line.size() - 2, coastIndex + (int) Math.round(settings.num("mouths.bay_search") / step));
+        int every = Math.max(1, (int) Math.round(settings.num("mouths.bay_step") / step));
+        double limit = width * settings.num("mouths.water_width_max_ratio");
+
+        for (int index = coastIndex + every; index <= last; index += every) {
+            if (waterAcross(line, index, limit) <= limit && staysNarrow(line, index, step, width)) {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * Width of the water across the river at a center line point (ground below land_min_y),
+     * measured to both sides, stopping once it passes limit.
+     *
+     * Args:
+     *     line
+     *         Center line.
+     *     index
+     *         Point index.
+     *     limit
+     *         Stop measuring beyond this (blocks).
+     *
+     * Returns:
+     *     The water width in blocks (a little over limit when wider).
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private double waterAcross(
+            List<Vec2> line,
+            int index,
+            double limit
+    ) {
+        int landMinY = settings.integer("mouths.land_min_y");
+        int probe = settings.integer("mouths.water_width_step");
+        Vec2 point = line.get(index);
+        Vec2 across = line.get(index + 1).sub(point).normalized().perpendicular();
+        double water = 0;
+
+        for (int side = -1; side <= 1 && water <= limit; side += 2) {
+            for (double reach = 0; reach <= limit; reach += probe) {
+                Vec2 at = point.add(across.scale(side * reach));
+
+                if (sampler.groundHeight((int) Math.floor(at.x()), (int) Math.floor(at.z())) >= landMinY) {
+                    break;
+                }
+
+                water += probe;
+            }
+        }
+
+        return water;
+    }
+
+    /**
      * Whether the water just upstream of the mouth is a river and not a bay, strait or sea
      * arm: at each distance in water_width_distances (blocks upstream of the coast) the
      * water across the river (ground below land_min_y, measured to both sides) may be at most
@@ -575,9 +681,7 @@ public final class MouthFinder {
             double step,
             double width
     ) {
-        int landMinY = settings.integer("mouths.land_min_y");
         double limit = width * settings.num("mouths.water_width_max_ratio");
-        int probe = settings.integer("mouths.water_width_step");
         int wide = 0;
 
         for (String text : settings.text("mouths.water_width_distances").split(",")) {
@@ -587,21 +691,7 @@ public final class MouthFinder {
                 return false;
             }
 
-            Vec2 point = line.get(index);
-            Vec2 across = line.get(index + 1).sub(point).normalized().perpendicular();
-            double water = 0;
-
-            for (int side = -1; side <= 1 && water <= limit; side += 2) {
-                for (double reach = 0; reach <= limit; reach += probe) {
-                    Vec2 at = point.add(across.scale(side * reach));
-
-                    if (sampler.groundHeight((int) Math.floor(at.x()), (int) Math.floor(at.z())) >= landMinY) {
-                        break;
-                    }
-
-                    water += probe;
-                }
-            }
+            double water = waterAcross(line, index, limit);
 
             if (water > limit) {
                 wide++;
