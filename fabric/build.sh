@@ -13,5 +13,6 @@ cp fabric/resources/*.json build/fabric/classes/
 cp -r fabric/resources/data build/fabric/classes/
 cp config/delta-lab.properties build/fabric/classes/lithodeltas/defaults/delta-lab.properties
 cp config/mouths.properties build/fabric/classes/lithodeltas/defaults/world.properties
+cp config/menu.properties build/fabric/classes/lithodeltas/defaults/menu.properties
 "$JAR" cf "dist/lithodeltas-$VERSION.jar" -C build/fabric/classes .
 echo "Built dist/lithodeltas-$VERSION.jar"

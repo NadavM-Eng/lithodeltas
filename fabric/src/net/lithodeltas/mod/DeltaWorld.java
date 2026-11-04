@@ -1381,6 +1381,27 @@ public final class DeltaWorld {
     }
 
     /**
+     * Forget all shared plans (after the settings changed, so new worlds plan afresh).
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Clears the plan registry (worlds already open keep theirs).
+     *
+     * Raises:
+     *     None
+     */
+    public static void forgetPlans() {
+        synchronized (PLANS) {
+            PLANS.clear();
+        }
+    }
+
+    /**
      * Where mouth caches are kept (set once by the mod; offline tools leave it unset).
      *
      * Args:

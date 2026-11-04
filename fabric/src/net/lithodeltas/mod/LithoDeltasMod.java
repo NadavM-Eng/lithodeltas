@@ -61,6 +61,56 @@ public final class LithoDeltasMod implements ModInitializer {
     }
 
     /**
+     * The mod's config folder (config/lithodeltas).
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The folder.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public static Path configFolder() {
+        return FabricLoader.getInstance().getConfigDir().resolve("lithodeltas");
+    }
+
+    /**
+     * (Re)load the settings from config/lithodeltas, writing the bundled defaults there the
+     * first time; worlds created afterwards use them. Plans of earlier settings are dropped.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     May create config files; replaces the settings; clears planned deltas.
+     *
+     * Raises:
+     *     IOException
+     *         If a config file cannot be read or written.
+     */
+    public static void reload() throws IOException {
+        Path folder = configFolder();
+
+        Files.createDirectories(folder);
+
+        DeltaSettings lab = withDefaults(DeltaSettings.load(defaultFile(folder, "delta-lab.properties")),
+                "delta-lab.properties");
+        DeltaSettings world = withDefaults(DeltaSettings.load(defaultFile(folder, "world.properties")),
+                "world.properties");
+
+        settings = new DeltaWorld.Settings(lab, world);
+        DeltaWorld.forgetPlans();
+    }
+
+    /**
      * Load settings from config/lithodeltas (writing the defaults there the first time) and
      * register the lithodeltas:delta density type.
      *
@@ -82,13 +132,8 @@ public final class LithoDeltasMod implements ModInitializer {
         Path folder = FabricLoader.getInstance().getConfigDir().resolve("lithodeltas");
 
         try {
-            Files.createDirectories(folder);
-            DeltaSettings lab = withDefaults(DeltaSettings.load(defaultFile(folder, "delta-lab.properties")),
-                    "delta-lab.properties");
-            DeltaSettings world = withDefaults(DeltaSettings.load(defaultFile(folder, "world.properties")),
-                    "world.properties");
-            settings = new DeltaWorld.Settings(lab, world);
-            DeltaWorld.useCacheFolder(folder.resolve("cache"));
+            reload();
+            DeltaWorld.useCacheFolder(configFolder().resolve("cache"));
         } catch (IOException failure) {
             throw new IllegalStateException("lithodeltas: cannot load settings", failure);
         }

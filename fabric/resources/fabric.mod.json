@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "id": "lithodeltas",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "name": "Lithosphere's River & Deltas Addon",
   "description": "Natural river deltas at Lithosphere's river mouths, built into the terrain itself.",
   "environment": "*",
   "entrypoints": {
-    "main": ["net.lithodeltas.mod.LithoDeltasMod"]
+    "main": ["net.lithodeltas.mod.LithoDeltasMod"],
+    "modmenu": ["net.lithodeltas.mod.client.DeltaMenu"]
   },
   "mixins": ["lithodeltas.mixins.json"],
   "depends": {
@@ -14,5 +15,9 @@
     "minecraft": "~26.2",
     "java": ">=25",
     "mr_lithosphere": "*"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "cloth-config": "*"
   }
 }
