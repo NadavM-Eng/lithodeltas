@@ -1,6 +1,5 @@
 package net.lithodeltas.world;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -224,6 +223,11 @@ public final class DeltaPlacement {
     /**
      * Map every delta cell of the lab map into world positions.
      *
+     * Kept cells: delta land and water, the lab's river channel for
+     * placement.upstream_blend blocks above the delta (fading out along the river, so the
+     * delta's channel narrows into the real river gradually) and the shallow sea shelf near
+     * delta land.
+     *
      * Args:
      *     map
      *         The lab delta.
@@ -233,7 +237,8 @@ public final class DeltaPlacement {
      *         Coast shift per lab column.
      *
      * Returns:
-     *     Entries {world x, world z, top y, land 1/0}.
+     *     Entries {world x, world z, top y, kind (0 land, 1 inland water, 2 sea),
+     *     lab surface, lab vegetation, weight}.
      *
      * Side effects:
      *     None
@@ -251,7 +256,7 @@ public final class DeltaPlacement {
         int shelfDepth = settings.integer("placement.shelf_include_depth");
         int supersample = settings.integer("placement.supersample");
         double shelfDistance = settings.num("placement.shelf_include_distance");
-        double upstreamKeep = settings.num("placement.upstream_channel_keep");
+        double upstreamBlend = settings.num("placement.upstream_blend");
         boolean[] deltaCells = new boolean[map.width * map.depth];
 
         for (int index = 0; index < deltaCells.length; index++) {
@@ -266,25 +271,34 @@ public final class DeltaPlacement {
                 int index = map.index(column, row);
                 byte surface = map.surface[index];
                 boolean deltaRegion = map.region[index] != TerrainMap.REGION_MAINLAND;
-                boolean water = map.isWater(index);
-                boolean channel = (surface == TerrainMap.CHANNEL || surface == TerrainMap.POND)
-                        && (deltaRegion || toDelta[index] <= upstreamKeep);
+                boolean inlandWater = surface == TerrainMap.CHANNEL || surface == TerrainMap.POND;
+                boolean upstreamChannel = inlandWater && !deltaRegion && toDelta[index] <= upstreamBlend;
                 boolean shelf = surface == TerrainMap.SEA && map.height[index] >= -shelfDepth
                         && toDelta[index] <= shelfDistance;
 
-                if (!deltaRegion && !channel && !shelf) {
+                if (!deltaRegion && !upstreamChannel && !shelf) {
                     continue;
                 }
 
+                double weight = 1;
+
+                if (upstreamChannel) {
+                    double t = 1 - toDelta[index] / upstreamBlend;
+                    weight = t * t * (3 - 2 * t);
+                }
+
                 int height = map.height[index];
+                boolean water = map.isWater(index);
                 int top = water ? waterTop + height : waterTop + Math.max(0, height + landOffset);
+                int kind = !water ? 0 : surface == TerrainMap.SEA ? 2 : 1;
 
                 for (int sz = 0; sz < supersample; sz++) {
                     for (int sx = 0; sx < supersample; sx++) {
                         double lateral = map.worldX(column) - 0.5 + (sx + 0.5) / supersample;
                         double along = map.worldZ(row) - 0.5 + (sz + 0.5) / supersample + shift[column];
                         Vec2 world = frame.toWorld(lateral, along);
-                        cells.add(new double[]{world.x(), world.z(), top, water ? 0 : 1});
+                        cells.add(new double[]{world.x(), world.z(), top, kind, surface,
+                                map.vegetation[index], weight});
                     }
                 }
             }
@@ -294,15 +308,16 @@ public final class DeltaPlacement {
     }
 
     /**
-     * Put the mapped cells on a block grid and add the fade ring around them.
+     * Put the mapped cells on a block grid, smooth the delta's heights and add the fade
+     * ring around it.
      *
      * Args:
      *     cells
-     *         Mapped cells {x, z, top, land}.
+     *         Mapped cells (see mapCells).
      *     mouth
-     *         The real mouth (for the land biome sample).
+     *         The real mouth.
      *     frame
-     *         The bent river frame.
+     *         The bent river frame (for the land biome sample point).
      *
      * Returns:
      *     The finished raster.
@@ -335,47 +350,116 @@ public final class DeltaPlacement {
         int boxZ = (int) Math.floor(minZ) - fade - 1;
         int width = (int) Math.ceil(maxX) - boxX + fade + 2;
         int depth = (int) Math.ceil(maxZ) - boxZ + fade + 2;
-        float[] weight = new float[width * depth];
-        short[] top = new short[width * depth];
-        boolean[] land = new boolean[width * depth];
-        int[] distance = new int[width * depth];
-        java.util.Arrays.fill(distance, Integer.MAX_VALUE);
-        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        int size = width * depth;
+        float[] weight = new float[size];
+        float[] top = new float[size];
+        byte[] kind = new byte[size];
+        byte[] surface = new byte[size];
+        byte[] vegetation = new byte[size];
+        boolean[] source = new boolean[size];
+        java.util.Arrays.fill(surface, (byte) -1);
 
         for (double[] cell : cells) {
             int column = (int) Math.floor(cell[0]) - boxX;
             int row = (int) Math.floor(cell[1]) - boxZ;
             int index = row * width + column;
 
-            if (distance[index] != 0) {
-                distance[index] = 0;
-                queue.add(index);
-            }
-
-            top[index] = (short) cell[2];
-            land[index] = land[index] || cell[3] > 0;
-            weight[index] = 1;
+            source[index] = true;
+            top[index] = (float) cell[2];
+            kind[index] = (byte) cell[3];
+            surface[index] = (byte) cell[4];
+            vegetation[index] = (byte) cell[5];
+            weight[index] = (float) Math.max(weight[index], cell[6]);
         }
 
-        spreadFade(queue, distance, top, weight, width, depth, fade);
+        smoothTops(top, source, width, depth);
+        fadeRing(source, top, kind, weight, width, depth, fade);
 
         Vec2 upstream = frame.toWorld(0, -settings.num("placement.biome_sample_upstream"));
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
-        return new DeltaRaster(boxX, boxZ, width, depth, weight, top, land, landContinents);
+        return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
+                landContinents, upstream);
     }
 
     /**
-     * Grow the fade ring outward from the delta cells: each ring cell takes the height of
-     * the nearest delta cell and a weight falling smoothly from 1 to 0 over fade blocks.
+     * Smooth the delta's heights (box blur over delta cells only), so channel and shore
+     * outlines are smooth curves instead of block staircases.
      *
      * Args:
-     *     queue
-     *         Delta cell indexes (distance 0) to start from.
-     *     distance
-     *         Steps from the nearest delta cell (filled in).
+     *     top
+     *         Heights (smoothed in place).
+     *     source
+     *         Which cells belong to the delta.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes top.
+     *
+     * Raises:
+     *     None
+     */
+    private void smoothTops(
+            float[] top,
+            boolean[] source,
+            int width,
+            int depth
+    ) {
+        int passes = settings.integer("placement.smoothing_passes");
+
+        for (int pass = 0; pass < passes; pass++) {
+            float[] copy = top.clone();
+
+            for (int row = 1; row < depth - 1; row++) {
+                for (int column = 1; column < width - 1; column++) {
+                    int index = row * width + column;
+
+                    if (!source[index]) {
+                        continue;
+                    }
+
+                    float sum = 0;
+                    int count = 0;
+
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int other = index + dz * width + dx;
+
+                            if (source[other]) {
+                                sum += copy[other];
+                                count++;
+                            }
+                        }
+                    }
+
+                    top[index] = sum / count;
+                }
+            }
+        }
+    }
+
+    /**
+     * Grow the fade ring outward from the delta (round, Euclidean-like distances).
+     *
+     * Each ring cell takes the nearest delta cell's height and a weight that falls smoothly
+     * to 0 over fade blocks (times the delta cell's own weight). Next to inland water the
+     * ring is held at water level at most, so banks slope down to the water instead of
+     * being dug out into a pool. Next to the sea the ring keeps sloping down
+     * (placement.sea_fade_slope blocks per block) toward the real sea floor.
+     *
+     * Args:
+     *     source
+     *         Delta cells.
      *     top
      *         Heights (ring cells are filled in).
+     *     kind
+     *         0 land, 1 inland water, 2 sea (ring cells take the nearest delta cell's).
      *     weight
      *         Weights (ring cells are filled in).
      *     width
@@ -389,51 +473,131 @@ public final class DeltaPlacement {
      *     None
      *
      * Side effects:
-     *     Writes distance, top and weight.
+     *     Writes top, kind and weight.
      *
      * Raises:
      *     None
      */
-    private static void spreadFade(
-            ArrayDeque<Integer> queue,
-            int[] distance,
-            short[] top,
+    private void fadeRing(
+            boolean[] source,
+            float[] top,
+            byte[] kind,
             float[] weight,
             int width,
             int depth,
             int fade
     ) {
-        int[] stepColumn = {1, -1, 0, 0};
-        int[] stepRow = {0, 0, 1, -1};
+        int size = width * depth;
+        float[] distance = new float[size];
+        int[] nearest = new int[size];
+        float straight = 1f;
+        float diagonal = 1.4142135f;
 
-        while (!queue.isEmpty()) {
-            int index = queue.poll();
-            int column = index % width;
-            int row = index / width;
+        for (int index = 0; index < size; index++) {
+            distance[index] = source[index] ? 0 : Float.MAX_VALUE;
+            nearest[index] = source[index] ? index : -1;
+        }
 
-            if (distance[index] >= fade) {
+        int[][] forward = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}};
+        int[][] backward = {{1, 1}, {0, 1}, {-1, 1}, {1, 0}};
+
+        for (int pass = 0; pass < 2; pass++) {
+            for (int row = 0; row < depth; row++) {
+                for (int column = 0; column < width; column++) {
+                    relax(distance, nearest, width, depth, column, row, forward, straight, diagonal);
+                }
+            }
+
+            for (int row = depth - 1; row >= 0; row--) {
+                for (int column = width - 1; column >= 0; column--) {
+                    relax(distance, nearest, width, depth, column, row, backward, straight, diagonal);
+                }
+            }
+        }
+
+        float bank = settings.integer("placement.water_top_y");
+        float seaSlope = (float) settings.num("placement.sea_fade_slope");
+
+        for (int index = 0; index < size; index++) {
+            if (source[index] || nearest[index] < 0 || distance[index] >= fade) {
                 continue;
             }
 
-            for (int direction = 0; direction < 4; direction++) {
-                int nextColumn = column + stepColumn[direction];
-                int nextRow = row + stepRow[direction];
+            int from = nearest[index];
+            double t = 1 - distance[index] / fade;
 
-                if (nextColumn < 0 || nextRow < 0 || nextColumn >= width || nextRow >= depth) {
-                    continue;
-                }
+            weight[index] = (float) (t * t * (3 - 2 * t) * weight[from]);
+            kind[index] = kind[from];
+            if (kind[from] == 1) {
+                top[index] = Math.max(top[from], bank);
+            } else if (kind[from] == 2) {
+                top[index] = top[from] - distance[index] * seaSlope;
+            } else {
+                top[index] = top[from];
+            }
+        }
+    }
 
-                int next = nextRow * width + nextColumn;
+    /**
+     * One chamfer step: take a shorter distance (and its nearest delta cell) from the
+     * already visited neighbours.
+     *
+     * Args:
+     *     distance
+     *         Distances.
+     *     nearest
+     *         Nearest delta cell per cell.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *     column
+     *         Cell column.
+     *     row
+     *         Cell row.
+     *     steps
+     *         Neighbour offsets to look at.
+     *     straight
+     *         Cost of a side step.
+     *     diagonal
+     *         Cost of a diagonal step.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes distance and nearest.
+     *
+     * Raises:
+     *     None
+     */
+    private static void relax(
+            float[] distance,
+            int[] nearest,
+            int width,
+            int depth,
+            int column,
+            int row,
+            int[][] steps,
+            float straight,
+            float diagonal
+    ) {
+        int index = row * width + column;
 
-                if (distance[next] <= distance[index] + 1) {
-                    continue;
-                }
+        for (int[] step : steps) {
+            int otherColumn = column + step[0];
+            int otherRow = row + step[1];
 
-                distance[next] = distance[index] + 1;
-                top[next] = top[index];
-                double t = 1 - (double) distance[next] / fade;
-                weight[next] = (float) (t * t * (3 - 2 * t));
-                queue.add(next);
+            if (otherColumn < 0 || otherRow < 0 || otherColumn >= width || otherRow >= depth) {
+                continue;
+            }
+
+            int other = otherRow * width + otherColumn;
+            float cost = step[0] != 0 && step[1] != 0 ? diagonal : straight;
+
+            if (distance[other] + cost < distance[index]) {
+                distance[index] = distance[other] + cost;
+                nearest[index] = nearest[other];
             }
         }
     }

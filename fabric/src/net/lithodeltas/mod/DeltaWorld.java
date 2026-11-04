@@ -36,19 +36,30 @@ public final class DeltaWorld {
     /** One column's delta values. */
     public record Column(
             float weight,
-            int top,
+            float top,
             boolean land,
             double landContinents
     ) {
     }
 
+    /** One column's strongest delta: the raster and the index in it. */
+    public record Cell(
+            DeltaRaster raster,
+            int index,
+            float weight
+    ) {
+    }
+
     private static final Column NONE = new Column(0, 0, false, 0);
     private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
+    private static final Map<RandomState, DeltaWorld> WORLDS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     private final Settings settings;
     private final Plans plans;
     private final TerrainSampler sampler;
     private final ThreadLocal<ChunkCache> cache = ThreadLocal.withInitial(ChunkCache::new);
+    private final DeltaPainter painter;
 
     /** Settings loaded from the three config files. */
     public record Settings(
@@ -110,7 +121,9 @@ public final class DeltaWorld {
             return null;
         }
 
+        router = widenRivers(router, settings.world());
         DeltaWorld world = new DeltaWorld(settings, seed, rivers, router);
+        WORLDS.put(state, world);
         NoiseRouter wrapped = new NoiseRouter(
                 router.barrierNoise(),
                 router.fluidLevelFloodednessNoise(),
@@ -118,7 +131,7 @@ public final class DeltaWorld {
                 router.lavaNoise(),
                 router.temperature(),
                 router.vegetation(),
-                new DeltaDensity(router.continents(), world, DeltaDensity.Kind.CONTINENTS),
+                router.continents(),
                 router.erosion(),
                 router.depth(),
                 router.ridges(),
@@ -172,6 +185,215 @@ public final class DeltaWorld {
         }
 
         return new DeltaDensity(original, world, DeltaDensity.Kind.SURFACE);
+    }
+
+    /**
+     * Make Lithosphere's rivers wider: every use of the rivers noise in the terrain is divided
+     * by rivers.size_multiplier, so the band around zero where rivers are carved (and their
+     * valleys) becomes that many times wider. The river paths stay the same.
+     *
+     * Args:
+     *     router
+     *         The wired router.
+     *     world
+     *         World settings.
+     *
+     * Returns:
+     *     The router with widened rivers (the same router if the multiplier is 1).
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static NoiseRouter widenRivers(
+            NoiseRouter router,
+            DeltaSettings world
+    ) {
+        double multiplier = world.num("rivers.size_multiplier");
+
+        if (multiplier == 1) {
+            return router;
+        }
+
+        ResourceKey<NormalNoise.NoiseParameters> key = ResourceKey.create(Registries.NOISE,
+                Identifier.parse(world.text("world.rivers_noise")));
+        DensityFunction.Visitor visitor = function -> {
+            boolean river = isNoise(function, key);
+
+            if (!river) {
+                return function;
+            }
+
+            return net.minecraft.world.level.levelgen.DensityFunctions.mul(
+                    net.minecraft.world.level.levelgen.DensityFunctions.constant(1 / multiplier), function);
+        };
+
+        return new NoiseRouter(
+                router.barrierNoise(),
+                router.fluidLevelFloodednessNoise(),
+                router.fluidLevelSpreadNoise(),
+                router.lavaNoise(),
+                router.temperature(),
+                router.vegetation(),
+                router.continents(),
+                router.erosion(),
+                router.depth(),
+                router.ridges(),
+                router.preliminarySurfaceLevel().mapAll(visitor),
+                router.finalDensity().mapAll(visitor),
+                router.veinToggle(),
+                router.veinRidged(),
+                router.veinGap());
+    }
+
+    /**
+     * Whether a density function is a plain "noise" node reading a given noise.
+     * (The node class is not public, so it is recognised by name and read reflectively.)
+     *
+     * Args:
+     *     function
+     *         The node.
+     *     key
+     *         The noise to look for.
+     *
+     * Returns:
+     *     True if the node reads that noise.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static boolean isNoise(
+            DensityFunction function,
+            ResourceKey<NormalNoise.NoiseParameters> key
+    ) {
+        if (!function.getClass().getName().endsWith("DensityFunctions$Noise")) {
+            return false;
+        }
+
+        try {
+            java.lang.reflect.Method accessor = function.getClass().getDeclaredMethod("noise");
+            accessor.setAccessible(true);
+            DensityFunction.NoiseHolder holder = (DensityFunction.NoiseHolder) accessor.invoke(function);
+
+            return holder.noiseData().is(key);
+        } catch (ReflectiveOperationException failure) {
+            return false;
+        }
+    }
+
+    /**
+     * The delta view installed on a RandomState, if any.
+     *
+     * Args:
+     *     state
+     *         The RandomState.
+     *
+     * Returns:
+     *     The delta world, or null.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public static DeltaWorld of(
+            RandomState state
+    ) {
+        return WORLDS.get(state);
+    }
+
+    /**
+     * The painter of this world (biomes, surfaces, repairs, plants).
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The painter.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public DeltaPainter painter() {
+        return painter;
+    }
+
+    /**
+     * The strongest delta at a column.
+     *
+     * Args:
+     *     x
+     *         Block x.
+     *     z
+     *         Block z.
+     *
+     * Returns:
+     *     The raster cell, or null outside every delta.
+     *
+     * Side effects:
+     *     Plans the deltas near this column the first time (cached).
+     *
+     * Raises:
+     *     None
+     */
+    public Cell cell(
+            int x,
+            int z
+    ) {
+        Cell best = null;
+
+        for (DeltaRaster raster : rastersFor(x >> 4, z >> 4)) {
+            int index = raster.indexOf(x, z);
+
+            if (index >= 0 && raster.weight()[index] > 0 && (best == null || raster.weight()[index] > best.weight())) {
+                best = new Cell(raster, index, raster.weight()[index]);
+            }
+        }
+
+        return best;
+    }
+
+    /**
+     * The biome of a delta's upstream land (looked up once per delta).
+     *
+     * Args:
+     *     raster
+     *         The delta.
+     *     source
+     *         The world's biome source.
+     *     sampler
+     *         Climate sampler.
+     *
+     * Returns:
+     *     The biome holder.
+     *
+     * Side effects:
+     *     Caches the result.
+     *
+     * Raises:
+     *     None
+     */
+    public net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> landBiome(
+            DeltaRaster raster,
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler sampler
+    ) {
+        return plans.biomes.computeIfAbsent(raster, ignored -> {
+            int x = (int) Math.floor(raster.biomeSample().x());
+            int z = (int) Math.floor(raster.biomeSample().z());
+            int y = settings.world().integer("paint.biome_sample_y");
+
+            return source.getNoiseBiome(x >> 2, y >> 2, z >> 2, sampler);
+        });
     }
 
     /**
@@ -258,7 +480,9 @@ public final class DeltaWorld {
     ) {
         this.settings = settings;
         this.plans = PLANS.computeIfAbsent(seed, key -> new Plans(seed));
-        this.sampler = new RealTerrain(rivers, router.continents(), router.finalDensity(), settings.world());
+        double riverScale = 1 / settings.world().num("rivers.size_multiplier");
+        this.sampler = new RealTerrain(rivers, riverScale, router.continents(), router.finalDensity(), settings.world());
+        this.painter = new DeltaPainter(this, settings.world());
     }
 
     /**
@@ -323,7 +547,7 @@ public final class DeltaWorld {
             int index = raster.indexOf(x, z);
 
             if (index >= 0 && raster.weight()[index] > best.weight()) {
-                best = new Column(raster.weight()[index], raster.top()[index], raster.land()[index],
+                best = new Column(raster.weight()[index], raster.top()[index], raster.isLand(index),
                         raster.landContinents());
             }
         }
@@ -552,6 +776,11 @@ public final class DeltaWorld {
 
         overrides.put("delta.river_angle_max_degrees", world.text("world.river_angle_max_degrees"));
 
+        for (String key : world.text("world.lush_keys").split(",")) {
+            String trimmed = key.trim();
+            overrides.put(trimmed, Double.toString(settings.lab().num(trimmed) * world.num("world.lushness")));
+        }
+
         return settings.lab().withOverrides(overrides);
     }
 
@@ -561,6 +790,8 @@ public final class DeltaWorld {
         private final long seed;
         private final Map<Long, List<RiverMouth>> regions = new ConcurrentHashMap<>();
         private final Map<Long, java.util.Optional<DeltaRaster>> rasters = new ConcurrentHashMap<>();
+        private final Map<DeltaRaster, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
+                new ConcurrentHashMap<>();
 
         Plans(
                 long seed
@@ -584,17 +815,20 @@ public final class DeltaWorld {
     private static final class RealTerrain implements TerrainSampler {
 
         private final NormalNoise rivers;
+        private final double riverScale;
         private final DensityFunction continents;
         private final DensityFunction finalDensity;
         private final DeltaSettings world;
 
         RealTerrain(
                 NormalNoise rivers,
+                double riverScale,
                 DensityFunction continents,
                 DensityFunction finalDensity,
                 DeltaSettings world
         ) {
             this.rivers = rivers;
+            this.riverScale = riverScale;
             this.continents = continents;
             this.finalDensity = finalDensity;
             this.world = world;
@@ -607,7 +841,7 @@ public final class DeltaWorld {
         ) {
             double scale = world.num("world.rivers_xz_scale");
 
-            return rivers.getValue(x * scale, 0, z * scale);
+            return rivers.getValue(x * scale, 0, z * scale) * riverScale;
         }
 
         @Override

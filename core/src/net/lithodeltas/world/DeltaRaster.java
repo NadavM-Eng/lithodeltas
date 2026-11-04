@@ -1,8 +1,10 @@
 package net.lithodeltas.world;
 
+import net.lithodeltas.delta.Vec2;
+
 /**
  * A placed delta in world blocks: for every column in its box, how strongly the delta
- * replaces the real terrain and the height it asks for.
+ * replaces the real terrain, the height it asks for and what the lab put there.
  *
  * Args:
  *     minX
@@ -16,12 +18,17 @@ package net.lithodeltas.world;
  *     weight
  *         Per column, 0 (real terrain) to 1 (delta terrain).
  *     top
- *         Per column, the y of the delta's top solid block.
- *     land
- *         Per column, whether the delta puts dry land there (used for the biome).
+ *         Per column, the y of the delta's top solid block (fractional; smoothed).
+ *     kind
+ *         Per column, 0 land, 1 inland water (channel or pond), 2 sea.
+ *     surface
+ *         Per column, the lab surface code (TerrainMap.SEA ... MARSH), or -1 in the fade ring.
+ *     vegetation
+ *         Per column, the lab vegetation code (TerrainMap.VEG_*).
  *     landContinents
- *         Continents value of the river's upstream land, given to delta land so it gets
- *         the land biome of the river banks.
+ *         Continents value of the river's upstream land.
+ *     biomeSample
+ *         The upstream point whose biome the delta land takes.
  */
 public record DeltaRaster(
         int minX,
@@ -29,9 +36,12 @@ public record DeltaRaster(
         int width,
         int depth,
         float[] weight,
-        short[] top,
-        boolean[] land,
-        double landContinents
+        float[] top,
+        byte[] kind,
+        byte[] surface,
+        byte[] vegetation,
+        double landContinents,
+        Vec2 biomeSample
 ) {
 
     /**
@@ -95,5 +105,27 @@ public record DeltaRaster(
             int areaMaxZ
     ) {
         return areaMinX < minX + width && areaMaxX > minX && areaMinZ < minZ + depth && areaMaxZ > minZ;
+    }
+
+    /**
+     * Whether the delta puts dry land in a column.
+     *
+     * Args:
+     *     index
+     *         Column index.
+     *
+     * Returns:
+     *     True for land.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public boolean isLand(
+            int index
+    ) {
+        return kind[index] == 0;
     }
 }
