@@ -131,6 +131,8 @@ public final class DeltaPainter {
     public void paintSurface(
             ChunkAccess chunk
     ) {
+        debug("surface", chunk);
+
         double threshold = settings.num("paint.surface_weight");
         int depth = settings.integer("paint.soil_depth");
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -151,8 +153,22 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                int top = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, localX, localZ) - 1;
+                int top = Math.max(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, localX, localZ) - 1,
+                        (int) Math.ceil(cell.raster().top()[cell.index()]) + settings.integer("paint.scan_above"));
+                pos.set(x, top, z);
+
+                while (top > chunk.getMinY() && (isCover(chunk.getBlockState(pos)) || chunk.getBlockState(pos).isAir()
+                        || !chunk.getBlockState(pos).getFluidState().isEmpty())) {
+                    top--;
+                    pos.set(x, top, z);
+                }
+
                 BlockState topBlock = topBlock(surface, x, z);
+
+                if (settings.flag("world.debug_log") && localX == 8 && localZ == 8) {
+                    System.out.println("[lithodeltas-debug] paint " + x + " " + z + " top " + top + " was "
+                            + chunk.getBlockState(pos.set(x, top, z)) + " -> " + topBlock + " surface " + surface);
+                }
                 BlockState soil = soilBlock(surface, x, z);
 
                 for (int y = top; y > top - depth; y--) {
@@ -255,6 +271,8 @@ public final class DeltaPainter {
             WorldGenLevel level,
             ChunkAccess chunk
     ) {
+        debug("plants", chunk);
+
         double threshold = settings.num("paint.surface_weight");
         int waterTop = settings.integer("placement.water_top_y");
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -293,9 +311,62 @@ public final class DeltaPainter {
                     continue;
                 }
 
+                if (vegetation == TerrainMap.VEG_TREE && !settings.flag("paint.own_trees")) {
+                    placeBiomeTree(level, cell, x, top + 1, z);
+                    continue;
+                }
+
                 placePlant(level, x, top + 1, z, vegetation, cell.raster().surface()[cell.index()]);
             }
         }
+    }
+
+    /**
+     * Grow one of the delta land biome's own trees (its tree features from the vegetation
+     * step), so delta trees have the same shapes as the trees around it.
+     *
+     * Args:
+     *     level
+     *         The generation region.
+     *     cell
+     *         The delta cell (for the land biome).
+     *     x
+     *         Block x.
+     *     y
+     *         First air block y above the ground.
+     *     z
+     *         Block z.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Places a tree if the biome has tree features.
+     *
+     * Raises:
+     *     None
+     */
+    private void placeBiomeTree(
+            WorldGenLevel level,
+            DeltaWorld.Cell cell,
+            int x,
+            int y,
+            int z
+    ) {
+        net.minecraft.server.level.ServerChunkCache chunks = level.getLevel().getChunkSource();
+        net.minecraft.world.level.chunk.ChunkGenerator generator = chunks.getGenerator();
+        Holder<Biome> biome = world.landBiome(cell.raster(), generator.getBiomeSource(), chunks.randomState().sampler());
+        java.util.List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>> trees = world.treesOf(biome);
+
+        if (trees.isEmpty()) {
+            return;
+        }
+
+        net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?> tree =
+                trees.get(Math.min(trees.size() - 1, (int) (hash(x, z, 13) * trees.size())));
+        net.minecraft.util.RandomSource random = net.minecraft.util.RandomSource.create(
+                (long) x * 341873128712L ^ (long) z * 132897987541L);
+        tree.place(level, generator, random, new BlockPos(x, y, z));
     }
 
     /**
@@ -388,6 +459,30 @@ public final class DeltaPainter {
                 }
             }
         }
+    }
+
+    /**
+     * Whether a block is plant cover (trees, bushes, plants) rather than ground.
+     *
+     * Args:
+     *     state
+     *         The block.
+     *
+     * Returns:
+     *     True for logs, leaves and replaceable plants.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static boolean isCover(
+            BlockState state
+    ) {
+        return state.is(net.minecraft.tags.BlockTags.LOGS)
+                || state.is(net.minecraft.tags.BlockTags.LEAVES)
+                || (state.canBeReplaced() && state.getFluidState().isEmpty() && !state.isAir());
     }
 
     /**
@@ -705,6 +800,33 @@ public final class DeltaPainter {
         int choice = (int) (Math.max(0, Math.min(0.999999, value)) * options.length);
 
         return parse(options[choice].trim());
+    }
+
+    /**
+     * Log which painting steps run (only when world.debug_log is on; used by the headless tests).
+     *
+     * Args:
+     *     step
+     *         Step name.
+     *     chunk
+     *         The chunk.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes one line to standard output.
+     *
+     * Raises:
+     *     None
+     */
+    private void debug(
+            String step,
+            ChunkAccess chunk
+    ) {
+        if (settings.flag("world.debug_log") && world.cell(chunk.getPos().getMiddleBlockX(), chunk.getPos().getMiddleBlockZ()) != null) {
+            System.out.println("[lithodeltas-debug] " + step + " " + chunk.getPos());
+        }
     }
 
     /**

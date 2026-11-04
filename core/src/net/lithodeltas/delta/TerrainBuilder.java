@@ -1647,7 +1647,9 @@ public final class TerrainBuilder {
     ) {
         Vec2 local = new Vec2(x, z).rotate(-shape.fanAngle());
         double fraction = (local.z() + shape.inland()) / shape.total();
+        double wobble = heightNoise.fbm2(x + 913, z - 377, settings.num("delta.zone_wobble_scale"), 3)
+                * settings.num("delta.zone_wobble");
 
-        return Math.max(0, Math.min(1, fraction));
+        return Math.max(0, Math.min(1, fraction + wobble));
     }
 }

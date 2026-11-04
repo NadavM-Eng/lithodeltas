@@ -433,6 +433,47 @@ public final class DeltaWorld {
     }
 
     /**
+     * The tree features a biome grows (from its vegetation step), looked up once per biome.
+     *
+     * Args:
+     *     biome
+     *         The biome.
+     *
+     * Returns:
+     *     Configured features that contain a tree (empty if the biome has no trees).
+     *
+     * Side effects:
+     *     Caches the result.
+     *
+     * Raises:
+     *     None
+     */
+    public List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>> treesOf(
+            net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome
+    ) {
+        return plans.trees.computeIfAbsent(biome, ignored -> {
+            List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>> trees = new ArrayList<>();
+            int step = net.minecraft.world.level.levelgen.GenerationStep.Decoration.VEGETAL_DECORATION.ordinal();
+            var steps = biome.value().getGenerationSettings().features();
+
+            if (step >= steps.size()) {
+                return trees;
+            }
+
+            for (var placed : steps.get(step)) {
+                boolean hasTree = placed.value().getFeatures()
+                        .anyMatch(feature -> feature.value().feature() instanceof net.minecraft.world.level.levelgen.feature.TreeFeature);
+
+                if (hasTree) {
+                    trees.add(placed.value().feature().value());
+                }
+            }
+
+            return trees;
+        });
+    }
+
+    /**
      * Copy fields that other mods added to Climate.Sampler (not part of the record, for
      * example Fabric API's biome seed) from the original sampler to the new one.
      *
@@ -827,6 +868,9 @@ public final class DeltaWorld {
         private final Map<Long, List<RiverMouth>> regions = new ConcurrentHashMap<>();
         private final Map<Long, java.util.Optional<DeltaRaster>> rasters = new ConcurrentHashMap<>();
         private final Map<DeltaRaster, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
+                new ConcurrentHashMap<>();
+        private final Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,
+                List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>>> trees =
                 new ConcurrentHashMap<>();
 
         Plans(

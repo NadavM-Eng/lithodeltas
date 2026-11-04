@@ -12,7 +12,9 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 
 /**
- * Before biome features: repair holes under delta water. After them: the lab's plants.
+ * Before biome features: repair holes under delta water. After them: paint the lab's surfaces
+ * again (biome features such as coarse dirt / packed mud disks paint over the delta) and place
+ * the lab's plants.
  */
 @Mixin(ChunkGenerator.class)
 public abstract class DecorationMixin {
@@ -85,6 +87,7 @@ public abstract class DecorationMixin {
         DeltaWorld world = DeltaWorld.of(level.getLevel().getChunkSource().randomState());
 
         if (world != null) {
+            world.painter().paintSurface(chunk);
             world.painter().plant(level, chunk);
         }
     }
