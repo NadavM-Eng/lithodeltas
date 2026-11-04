@@ -380,7 +380,7 @@ public final class MouthFinder {
         }
 
         if (width > settings.num("mouths.max_river_width") || !isRiverChannel(line, coastIndex, step)
-                || !hasLandBanks(line, coastIndex, step, width)) {
+                || !hasLandBanks(line, coastIndex, step, width) || !staysNarrow(line, coastIndex, step, width)) {
             return null;
         }
 
@@ -541,6 +541,74 @@ public final class MouthFinder {
         }
 
         return -1;
+    }
+
+    /**
+     * Whether the water just upstream of the mouth is a river and not a bay, strait or sea
+     * arm: at each distance in water_width_distances (blocks upstream of the coast) the
+     * water across the river (ground below land_min_y, measured to both sides) may be at most
+     * water_width_max_ratio times the river width; at most water_width_max_wide distances may
+     * be wider.
+     *
+     * Args:
+     *     line
+     *         Center line (index 0 at sea).
+     *     coastIndex
+     *         Index of the coast crossing.
+     *     step
+     *         Distance between line points.
+     *     width
+     *         River width.
+     *
+     * Returns:
+     *     True if the river stays narrow.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private boolean staysNarrow(
+            List<Vec2> line,
+            int coastIndex,
+            double step,
+            double width
+    ) {
+        int landMinY = settings.integer("mouths.land_min_y");
+        double limit = width * settings.num("mouths.water_width_max_ratio");
+        int probe = settings.integer("mouths.water_width_step");
+        int wide = 0;
+
+        for (String text : settings.text("mouths.water_width_distances").split(",")) {
+            int index = coastIndex + (int) Math.round(Double.parseDouble(text.trim()) / step);
+
+            if (index + 1 >= line.size()) {
+                return false;
+            }
+
+            Vec2 point = line.get(index);
+            Vec2 across = line.get(index + 1).sub(point).normalized().perpendicular();
+            double water = 0;
+
+            for (int side = -1; side <= 1 && water <= limit; side += 2) {
+                for (double reach = 0; reach <= limit; reach += probe) {
+                    Vec2 at = point.add(across.scale(side * reach));
+
+                    if (sampler.groundHeight((int) Math.floor(at.x()), (int) Math.floor(at.z())) >= landMinY) {
+                        break;
+                    }
+
+                    water += probe;
+                }
+            }
+
+            if (water > limit) {
+                wide++;
+            }
+        }
+
+        return wide <= settings.integer("mouths.water_width_max_wide");
     }
 
     /**

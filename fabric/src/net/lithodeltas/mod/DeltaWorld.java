@@ -590,8 +590,8 @@ public final class DeltaWorld {
         for (DeltaRaster raster : rastersFor(x >> 4, z >> 4)) {
             int index = raster.indexOf(x, z);
 
-            if (index >= 0 && raster.weight()[index] > 0 && (best == null || raster.weight()[index] > best.weight())) {
-                best = new Cell(raster, index, raster.weight()[index]);
+            if (index >= 0 && raster.weight(index) > 0 && (best == null || raster.weight(index) > best.weight())) {
+                best = new Cell(raster, index, raster.weight(index));
             }
         }
 
@@ -1074,12 +1074,12 @@ public final class DeltaWorld {
             int index = raster.indexOf(x, z);
 
             if (index >= 0) {
-                strongestValley = Math.max(strongestValley, raster.valley()[index]);
+                strongestValley = Math.max(strongestValley, raster.valley(index));
             }
 
-            if (index >= 0 && raster.weight()[index] > best.weight()) {
-                best = new Column(raster.weight()[index], raster.top()[index], raster.isLand(index),
-                        raster.carveOnly()[index], raster.realTop()[index], raster.blend()[index],
+            if (index >= 0 && raster.weight(index) > best.weight()) {
+                best = new Column(raster.weight(index), raster.top(index), raster.isLand(index),
+                        raster.carveOnly(index), raster.realTop(index), raster.blend(index),
                         0, raster.landContinents());
             }
         }

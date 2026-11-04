@@ -116,7 +116,7 @@ public final class DeltaPainter {
             }
 
             if (waterMode.equals("surrounding")) {
-                return world.waterBiome(cell.raster(), cell.raster().kind()[cell.index()] == 2, source, sampler);
+                return world.waterBiome(cell.raster(), cell.raster().kind(cell.index()) == 2, source, sampler);
             }
 
             return current;
@@ -220,7 +220,7 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                byte surface = cell.raster().surface()[cell.index()];
+                byte surface = cell.raster().surface(cell.index());
                 boolean shoreSand = surface == TerrainMap.SAND && cell.weight() >= settings.num("paint.shore_weight");
 
                 if (cell.weight() < threshold && !shoreSand) {
@@ -232,7 +232,7 @@ public final class DeltaPainter {
                 }
 
                 int top = Math.max(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, localX, localZ) - 1,
-                        (int) Math.ceil(cell.raster().top()[cell.index()]) + settings.integer("paint.scan_above"));
+                        (int) Math.ceil(cell.raster().top(cell.index())) + settings.integer("paint.scan_above"));
                 pos.set(x, top, z);
 
                 while (top > chunk.getMinY() && (isCover(chunk.getBlockState(pos)) || chunk.getBlockState(pos).isAir()
@@ -315,13 +315,13 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                byte surface = cell.raster().surface()[cell.index()];
+                byte surface = cell.raster().surface(cell.index());
 
                 if (surface < 0) {
                     continue;
                 }
 
-                int planned = Math.round(cell.raster().top()[cell.index()]);
+                int planned = Math.round(cell.raster().top(cell.index()));
                 BlockState soil = soilBlock(surface, x, z, palette(cell));
 
                 for (int y = planned + 1; y <= planned + above; y++) {
@@ -393,13 +393,13 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                byte surface = cell.raster().surface()[cell.index()];
+                byte surface = cell.raster().surface(cell.index());
 
                 if (surface < 0) {
                     continue;
                 }
 
-                int floor = (int) Math.floor(cell.raster().top()[cell.index()] + 0.5);
+                int floor = (int) Math.floor(cell.raster().top(cell.index()) + 0.5);
                 BlockState fill = soilBlock(surface, x, z, palette(cell));
 
                 for (int y = floor - fillDepth; y <= Math.min(floor, waterTop); y++) {
@@ -473,7 +473,7 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                byte vegetation = cell.raster().vegetation()[cell.index()];
+                byte vegetation = cell.raster().vegetation(cell.index());
 
                 if (vegetation == TerrainMap.VEG_NONE) {
                     continue;
@@ -502,7 +502,7 @@ public final class DeltaPainter {
                     continue;
                 }
 
-                placePlant(level, x, top + 1, z, vegetation, cell.raster().surface()[cell.index()]);
+                placePlant(level, x, top + 1, z, vegetation, cell.raster().surface(cell.index()));
             }
         }
     }
