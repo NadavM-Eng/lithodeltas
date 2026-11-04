@@ -38,6 +38,7 @@ public final class DeltaWorld {
             float weight,
             float top,
             boolean land,
+            boolean carveOnly,
             double landContinents
     ) {
     }
@@ -50,7 +51,7 @@ public final class DeltaWorld {
     ) {
     }
 
-    private static final Column NONE = new Column(0, 0, false, 0);
+    private static final Column NONE = new Column(0, 0, false, false, 0);
     private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
     private static final Map<RandomState, DeltaWorld> WORLDS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -582,6 +583,25 @@ public final class DeltaWorld {
     }
 
     /**
+     * Range the real terrain value is clamped to before it is blended with the delta.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The clamp.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public double densityClamp() {
+        return settings.world().num("world.density_clamp");
+    }
+
+    /**
      * The delta values of a column (strongest delta wins where two overlap).
      *
      * Args:
@@ -625,7 +645,7 @@ public final class DeltaWorld {
 
             if (index >= 0 && raster.weight()[index] > best.weight()) {
                 best = new Column(raster.weight()[index], raster.top()[index], raster.isLand(index),
-                        raster.landContinents());
+                        raster.carveOnly()[index], raster.landContinents());
             }
         }
 

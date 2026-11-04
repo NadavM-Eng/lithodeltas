@@ -346,10 +346,11 @@ public final class DeltaPlacement {
             maxZ = Math.max(maxZ, cell[1]);
         }
 
-        int boxX = (int) Math.floor(minX) - fade - 1;
-        int boxZ = (int) Math.floor(minZ) - fade - 1;
-        int width = (int) Math.ceil(maxX) - boxX + fade + 2;
-        int depth = (int) Math.ceil(maxZ) - boxZ + fade + 2;
+        int margin = fade + (int) Math.ceil(settings.num("placement.fade_edge_noise")) + 2;
+        int boxX = (int) Math.floor(minX) - margin;
+        int boxZ = (int) Math.floor(minZ) - margin;
+        int width = (int) Math.ceil(maxX) - boxX + margin + 1;
+        int depth = (int) Math.ceil(maxZ) - boxZ + margin + 1;
         int size = width * depth;
         float[] weight = new float[size];
         float[] top = new float[size];
@@ -357,6 +358,7 @@ public final class DeltaPlacement {
         byte[] surface = new byte[size];
         byte[] vegetation = new byte[size];
         boolean[] source = new boolean[size];
+        boolean[] carveOnly = new boolean[size];
         java.util.Arrays.fill(surface, (byte) -1);
 
         for (double[] cell : cells) {
@@ -370,19 +372,21 @@ public final class DeltaPlacement {
             surface[index] = (byte) cell[4];
             vegetation[index] = (byte) cell[5];
             weight[index] = (float) Math.max(weight[index], cell[6]);
+            carveOnly[index] = cell[3] == 1 && cell[6] < 1;
         }
 
         fillGaps(source, top, kind, surface, weight, width, depth);
         smoothTops(top, source, width, depth);
         keepWaterLevels(top, source, kind);
+        removeSpecks(top, source, kind, width, depth);
         addShores(source, top, kind, surface, vegetation, width, depth);
-        fadeRing(source, top, kind, weight, width, depth, fade);
+        fadeRing(source, top, kind, weight, carveOnly, width, depth, fade);
 
         Vec2 upstream = biomeSamplePoint(frame, mouth);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
-                landContinents, upstream);
+                carveOnly, landContinents, upstream);
     }
 
     /**
@@ -510,7 +514,94 @@ public final class DeltaPlacement {
                 continue;
             }
 
-            top[index] = kind[index] == 0 ? Math.max(top[index], waterTop) : Math.min(top[index], waterTop - 1);
+            if (kind[index] == 0) {
+                top[index] = Math.max(Math.round(top[index]), waterTop);
+            } else {
+                top[index] = Math.min(top[index], waterTop - 1);
+            }
+        }
+    }
+
+    /**
+     * Remove small raised or sunken specks on delta land (1-4 block patches one block above
+     * or below their surroundings, reported in game as "random blocks"): a land cell with
+     * fewer than placement.speck_min_same same-height land neighbours (of 8) takes the most
+     * common neighbouring land height. Repeated placement.speck_passes times.
+     *
+     * Args:
+     *     top
+     *         Heights (land heights are whole numbers here).
+     *     source
+     *         Delta cells.
+     *     kind
+     *         Land/water kinds.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes top.
+     *
+     * Raises:
+     *     None
+     */
+    private void removeSpecks(
+            float[] top,
+            boolean[] source,
+            byte[] kind,
+            int width,
+            int depth
+    ) {
+        int minSame = settings.integer("placement.speck_min_same");
+
+        for (int pass = 0; pass < settings.integer("placement.speck_passes"); pass++) {
+            float[] before = top.clone();
+
+            for (int row = 1; row < depth - 1; row++) {
+                for (int column = 1; column < width - 1; column++) {
+                    int index = row * width + column;
+
+                    if (!source[index] || kind[index] != 0) {
+                        continue;
+                    }
+
+                    java.util.Map<Float, Integer> counts = new java.util.HashMap<>();
+                    int same = 0;
+
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int other = index + dz * width + dx;
+
+                            if (other == index || !source[other] || kind[other] != 0) {
+                                continue;
+                            }
+
+                            counts.merge(before[other], 1, Integer::sum);
+                            same += before[other] == before[index] ? 1 : 0;
+                        }
+                    }
+
+                    if (same >= minSame || counts.isEmpty()) {
+                        continue;
+                    }
+
+                    float best = before[index];
+                    int bestCount = -1;
+
+                    for (java.util.Map.Entry<Float, Integer> entry : counts.entrySet()) {
+                        if (entry.getValue() > bestCount) {
+                            best = entry.getKey();
+                            bestCount = entry.getValue();
+                        }
+                    }
+
+                    top[index] = best;
+                }
+            }
         }
     }
 
@@ -702,6 +793,9 @@ public final class DeltaPlacement {
      *         0 land, 1 inland water, 2 sea (ring cells take the nearest delta cell's).
      *     weight
      *         Weights (ring cells are filled in).
+     *     carveOnly
+     *         Cells that may only lower the real terrain (around inland water and along the
+     *         fading upstream channel), so they never fill in the real river.
      *     width
      *         Raster width.
      *     depth
@@ -723,6 +817,7 @@ public final class DeltaPlacement {
             float[] top,
             byte[] kind,
             float[] weight,
+            boolean[] carveOnly,
             int width,
             int depth,
             int fade
@@ -785,6 +880,8 @@ public final class DeltaPlacement {
 
             weight[index] = (float) (t * t * t * (t * (t * 6 - 15) + 10) * weight[from]);
             kind[index] = kind[from];
+            carveOnly[index] = kind[from] == 1 || carveOnly[from];
+
             if (kind[from] == 1) {
                 top[index] = bank + distance[index] * bankRise;
             } else if (kind[from] == 2) {

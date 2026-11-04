@@ -90,6 +90,11 @@ public final class DeltaDensity implements DensityFunction {
     /**
      * Value at a block: the real terrain value blended with the delta's.
      *
+     * For the terrain itself, the real value is first clamped to +-world.density_clamp, the
+     * same range as the delta's own value, so the blend works like blending two surface
+     * heights. (Unclamped, deep real values flipped single blocks at the delta's surface
+     * where the weight was just under 1: the "random blocks" of 0.4.1.)
+     *
      * Args:
      *     context
      *         The block position.
@@ -125,7 +130,20 @@ public final class DeltaDensity implements DensityFunction {
             return real;
         }
 
-        return real + (target - real) * column.weight();
+        double base = real;
+
+        if (kind == Kind.FINAL) {
+            double limit = world.densityClamp();
+            base = Math.max(-limit, Math.min(limit, real));
+        }
+
+        double blended = base + (target - base) * column.weight();
+
+        if (kind == Kind.FINAL && column.carveOnly()) {
+            return Math.min(real, blended);
+        }
+
+        return blended;
     }
 
     /**
@@ -153,7 +171,9 @@ public final class DeltaDensity implements DensityFunction {
         if (kind == Kind.FINAL) {
             double value = (column.top() + 0.5 - y) * world.densitySlope();
 
-            return Math.max(-1, Math.min(1, value));
+            double limit = world.densityClamp();
+
+            return Math.max(-limit, Math.min(limit, value));
         }
 
         if (kind == Kind.SURFACE) {

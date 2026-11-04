@@ -87,6 +87,7 @@ public abstract class DecorationMixin {
         DeltaWorld world = DeltaWorld.of(level.getLevel().getChunkSource().randomState());
 
         if (world != null) {
+            world.painter().flattenLand(level, chunk);
             world.painter().paintSurface(chunk);
             world.painter().plant(level, chunk);
         }

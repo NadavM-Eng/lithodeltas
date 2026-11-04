@@ -25,6 +25,8 @@ import net.lithodeltas.delta.Vec2;
  *         Per column, the lab surface code (TerrainMap.SEA ... MARSH), or -1 in the fade ring.
  *     vegetation
  *         Per column, the lab vegetation code (TerrainMap.VEG_*).
+ *     carveOnly
+ *         Per column, the delta may only lower the real terrain here (never raise it).
  *     landContinents
  *         Continents value of the river's upstream land.
  *     biomeSample
@@ -40,6 +42,7 @@ public record DeltaRaster(
         byte[] kind,
         byte[] surface,
         byte[] vegetation,
+        boolean[] carveOnly,
         double landContinents,
         Vec2 biomeSample
 ) {

@@ -183,6 +183,88 @@ public final class DeltaPainter {
     }
 
     /**
+     * Hold delta land to its planned height after the biome features ran: ground or water
+     * other mods put above the planned surface (Streams Reflowing streams and their ragged
+     * banks cut through deltas and left 1-block lumps, 2026-11-03) is removed, holes down to
+     * the planned surface are filled, and plants left floating are removed.
+     *
+     * Args:
+     *     level
+     *         The generation region.
+     *     chunk
+     *         The chunk being decorated.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Places and removes blocks.
+     *
+     * Raises:
+     *     None
+     */
+    public void flattenLand(
+            WorldGenLevel level,
+            ChunkAccess chunk
+    ) {
+        double threshold = settings.num("paint.flatten_weight");
+        int above = settings.integer("paint.flatten_above");
+        int below = settings.integer("paint.flatten_below");
+        BlockState air = block("paint.air");
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos under = new BlockPos.MutableBlockPos();
+
+        for (int localX = 0; localX < 16; localX++) {
+            for (int localZ = 0; localZ < 16; localZ++) {
+                int x = chunk.getPos().getMinBlockX() + localX;
+                int z = chunk.getPos().getMinBlockZ() + localZ;
+                DeltaWorld.Cell cell = world.cell(x, z);
+
+                if (cell == null || cell.weight() < threshold || !cell.raster().isLand(cell.index())) {
+                    continue;
+                }
+
+                byte surface = cell.raster().surface()[cell.index()];
+
+                if (surface < 0) {
+                    continue;
+                }
+
+                int planned = Math.round(cell.raster().top()[cell.index()]);
+                BlockState soil = soilBlock(surface, x, z);
+
+                for (int y = planned + 1; y <= planned + above; y++) {
+                    BlockState here = level.getBlockState(pos.set(x, y, z));
+                    boolean ground = !here.isAir() && !isCover(here);
+
+                    if (ground || !here.getFluidState().isEmpty()) {
+                        level.setBlock(pos, air, 2);
+                    }
+                }
+
+                for (int y = planned - below; y <= planned; y++) {
+                    BlockState here = level.getBlockState(pos.set(x, y, z));
+
+                    if (here.isAir() || !here.getFluidState().isEmpty() || isCover(here)) {
+                        level.setBlock(pos, soil, 2);
+                    }
+                }
+
+                for (int y = planned + 1; y <= planned + above + 1; y++) {
+                    BlockState here = level.getBlockState(pos.set(x, y, z));
+                    BlockState support = level.getBlockState(under.set(x, y - 1, z));
+                    boolean floating = here.canBeReplaced() && !here.isAir() && here.getFluidState().isEmpty()
+                            && support.isAir();
+
+                    if (floating) {
+                        level.setBlock(pos, air, 2);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Step 3: fill holes under delta water and put water in air below the water surface.
      *
      * Args:
