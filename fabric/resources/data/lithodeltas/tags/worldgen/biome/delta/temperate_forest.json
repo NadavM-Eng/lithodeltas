@@ -2,55 +2,31 @@
   "replace": false,
   "values": [
     {
-      "id": "still_life:temperate_forest",
+      "id": "minecraft:forest",
       "required": false
     },
     {
-      "id": "still_life:temperate_mixed_forest",
+      "id": "minecraft:flower_forest",
       "required": false
     },
     {
-      "id": "still_life:old_growth_temperate_forest",
+      "id": "minecraft:birch_forest",
       "required": false
     },
     {
-      "id": "still_life:birch_forest",
+      "id": "minecraft:old_growth_birch_forest",
       "required": false
     },
     {
-      "id": "still_life:mixed_wood_forest",
+      "id": "minecraft:dark_forest",
       "required": false
     },
     {
-      "id": "still_life:mixed_wood_plains",
+      "id": "minecraft:pale_garden",
       "required": false
     },
     {
-      "id": "still_life:warm_temperate_woodlands",
-      "required": false
-    },
-    {
-      "id": "still_life:warm_temperate_clearings",
-      "required": false
-    },
-    {
-      "id": "still_life:humid_subtropical_woodlands",
-      "required": false
-    },
-    {
-      "id": "still_life:pine_woods",
-      "required": false
-    },
-    {
-      "id": "still_life:pinelands",
-      "required": false
-    },
-    {
-      "id": "still_life:wooded_highlands",
-      "required": false
-    },
-    {
-      "id": "still_life:coniferous_woodlands",
+      "id": "minecraft:cherry_grove",
       "required": false
     }
   ]

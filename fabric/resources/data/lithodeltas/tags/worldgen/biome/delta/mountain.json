@@ -2,47 +2,23 @@
   "replace": false,
   "values": [
     {
-      "id": "still_life:alpine_heathlands",
+      "id": "minecraft:windswept_hills",
       "required": false
     },
     {
-      "id": "still_life:alpine_plains",
+      "id": "minecraft:windswept_gravelly_hills",
       "required": false
     },
     {
-      "id": "still_life:montane_meadows",
+      "id": "minecraft:windswept_forest",
       "required": false
     },
     {
-      "id": "still_life:blooming_montane_meadows",
+      "id": "minecraft:stony_peaks",
       "required": false
     },
     {
-      "id": "still_life:arid_highlands",
-      "required": false
-    },
-    {
-      "id": "still_life:cold_barren_highlands",
-      "required": false
-    },
-    {
-      "id": "still_life:barren_peaks",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_peaks",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_barren_peaks",
-      "required": false
-    },
-    {
-      "id": "still_life:painted_peaks",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_painted_peaks",
+      "id": "minecraft:jagged_peaks",
       "required": false
     }
   ]

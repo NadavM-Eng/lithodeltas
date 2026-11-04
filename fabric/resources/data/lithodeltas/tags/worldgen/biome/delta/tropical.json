@@ -2,67 +2,15 @@
   "replace": false,
   "values": [
     {
-      "id": "still_life:tropical_rainforest",
+      "id": "minecraft:jungle",
       "required": false
     },
     {
-      "id": "still_life:old_growth_tropical_rainforest",
+      "id": "minecraft:sparse_jungle",
       "required": false
     },
     {
-      "id": "still_life:tropical_deciduous_rainforest",
-      "required": false
-    },
-    {
-      "id": "still_life:old_growth_tropical_deciduous_rainforest",
-      "required": false
-    },
-    {
-      "id": "still_life:flooded_tropical_deciduous_rainforest",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_broadleaf_forest",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_dry_forest",
-      "required": false
-    },
-    {
-      "id": "still_life:monsoon_forest",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_scrubland",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_thorn_forest",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_thorn_clearings",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_wetlands",
-      "required": false
-    },
-    {
-      "id": "still_life:tropical_highlands",
-      "required": false
-    },
-    {
-      "id": "still_life:dry_tropical_highlands",
-      "required": false
-    },
-    {
-      "id": "still_life:mangrove_marsh",
-      "required": false
-    },
-    {
-      "id": "still_life:bayou",
+      "id": "minecraft:bamboo_jungle",
       "required": false
     }
   ]

@@ -2,63 +2,19 @@
   "replace": false,
   "values": [
     {
-      "id": "still_life:snowy_taiga",
+      "id": "minecraft:snowy_plains",
       "required": false
     },
     {
-      "id": "still_life:snowy_taiga_clearings",
+      "id": "minecraft:snowy_taiga",
       "required": false
     },
     {
-      "id": "still_life:frozen_taiga",
+      "id": "minecraft:grove",
       "required": false
     },
     {
-      "id": "still_life:frozen_taiga_clearings",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_muskeg",
-      "required": false
-    },
-    {
-      "id": "still_life:frozen_muskeg",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:frozen_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:lush_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:wooded_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:barren_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:alpine_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:boreal_alpine_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:snowy_boreal_alpine_tundra",
-      "required": false
-    },
-    {
-      "id": "still_life:glacial_basin",
+      "id": "minecraft:snowy_slopes",
       "required": false
     }
   ]

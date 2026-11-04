@@ -2,27 +2,15 @@
   "replace": false,
   "values": [
     {
-      "id": "still_life:grassland_savanna",
+      "id": "minecraft:savanna",
       "required": false
     },
     {
-      "id": "still_life:wooded_savanna",
+      "id": "minecraft:savanna_plateau",
       "required": false
     },
     {
-      "id": "still_life:humid_savanna",
-      "required": false
-    },
-    {
-      "id": "still_life:cacti_savanna",
-      "required": false
-    },
-    {
-      "id": "still_life:flooded_savanna",
-      "required": false
-    },
-    {
-      "id": "still_life:savanna_highlands",
+      "id": "minecraft:windswept_savanna",
       "required": false
     }
   ]
