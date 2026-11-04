@@ -104,8 +104,11 @@ public final class DeltaPlacement {
         smoothed.add(line.get(0));
 
         for (int index = 1; index < line.size(); index++) {
-            int from = Math.max(0, index - half);
-            int to = Math.min(line.size() - 1, index + half);
+            // Symmetric window that shrinks toward the ends, so the line has no kink near the
+            // mouth (a kink opened a straight gap across the whole delta).
+            int reach = Math.min(half, Math.min(index, line.size() - 1 - index));
+            int from = index - reach;
+            int to = index + reach;
             double sumX = 0;
             double sumZ = 0;
 
@@ -377,9 +380,11 @@ public final class DeltaPlacement {
             carveOnly[index] = cell[3] == 1 && cell[6] < 1;
         }
 
+        closeGaps(source, top, kind, surface, vegetation, weight, carveOnly, width, depth);
         fillGaps(source, top, kind, surface, weight, width, depth);
         smoothTops(top, source, width, depth);
         keepWaterLevels(top, source, kind);
+        clearPondsNearSea(top, source, kind, surface, vegetation, width, depth);
         smoothOutline(top, source, kind, surface, vegetation, width, depth);
         removeSpecks(top, source, kind, width, depth);
         addShores(source, top, kind, surface, vegetation, width, depth);
@@ -409,6 +414,158 @@ public final class DeltaPlacement {
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
                 carveOnly, realTop, blend, valley, landContinents, biomeSamples, seaSample, riverSample);
+    }
+
+    /**
+     * Close thin gaps inside the delta: where the bent frame stretches the lab map (the outer
+     * side of a river bend), whole rows of blocks get no lab cell. Such a block, with delta
+     * cells on both opposite sides within placement.gap_max blocks (along x, z or a diagonal),
+     * takes the values of the nearer of the two. Outer edges are never filled (they have delta
+     * on one side only).
+     *
+     * Args:
+     *     source
+     *         Which cells got a lab cell (filled ones become true).
+     *     top
+     *         Heights.
+     *     kind
+     *         Land/water kinds.
+     *     surface
+     *         Lab surface codes.
+     *     vegetation
+     *         Lab vegetation codes.
+     *     weight
+     *         Delta weights.
+     *     carveOnly
+     *         Carve-only flags.
+     *     width
+     *         Box width.
+     *     depth
+     *         Box depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Fills the arrays in place.
+     *
+     * Raises:
+     *     None
+     */
+    private void closeGaps(
+            boolean[] source,
+            float[] top,
+            byte[] kind,
+            byte[] surface,
+            byte[] vegetation,
+            float[] weight,
+            boolean[] carveOnly,
+            int width,
+            int depth
+    ) {
+        int gap = settings.integer("placement.gap_max");
+        int[][] axes = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+        boolean[] before = source.clone();
+
+        for (int row = 0; row < depth; row++) {
+            for (int column = 0; column < width; column++) {
+                int index = row * width + column;
+
+                if (before[index]) {
+                    continue;
+                }
+
+                int best = -1;
+                int bestDistance = Integer.MAX_VALUE;
+
+                for (int[] axis : axes) {
+                    int forward = nearestAlong(before, width, depth, column, row, axis[0], axis[1], gap);
+                    int backward = nearestAlong(before, width, depth, column, row, -axis[0], -axis[1], gap);
+
+                    if (forward < 0 || backward < 0) {
+                        continue;
+                    }
+
+                    int forwardDistance = Math.max(Math.abs(forward % width - column), Math.abs(forward / width - row));
+                    int backwardDistance = Math.max(Math.abs(backward % width - column), Math.abs(backward / width - row));
+                    int nearer = forwardDistance <= backwardDistance ? forward : backward;
+                    int distance = Math.min(forwardDistance, backwardDistance);
+
+                    if (distance < bestDistance) {
+                        best = nearer;
+                        bestDistance = distance;
+                    }
+                }
+
+                if (best < 0) {
+                    continue;
+                }
+
+                source[index] = true;
+                top[index] = top[best];
+                kind[index] = kind[best];
+                surface[index] = surface[best];
+                vegetation[index] = vegetation[best];
+                weight[index] = weight[best];
+                carveOnly[index] = carveOnly[best];
+            }
+        }
+    }
+
+    /**
+     * The first delta cell walking from a cell in one direction, within a distance.
+     *
+     * Args:
+     *     source
+     *         Delta cells.
+     *     width
+     *         Box width.
+     *     depth
+     *         Box depth.
+     *     column
+     *         Start column.
+     *     row
+     *         Start row.
+     *     stepX
+     *         Step along x (-1, 0, 1).
+     *     stepZ
+     *         Step along z (-1, 0, 1).
+     *     limit
+     *         Most steps.
+     *
+     * Returns:
+     *     The cell index, or -1.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static int nearestAlong(
+            boolean[] source,
+            int width,
+            int depth,
+            int column,
+            int row,
+            int stepX,
+            int stepZ,
+            int limit
+    ) {
+        for (int step = 1; step <= limit; step++) {
+            int x = column + stepX * step;
+            int z = row + stepZ * step;
+
+            if (x < 0 || z < 0 || x >= width || z >= depth) {
+                return -1;
+            }
+
+            if (source[z * width + x]) {
+                return z * width + x;
+            }
+        }
+
+        return -1;
     }
 
     /**
@@ -758,6 +915,64 @@ public final class DeltaPlacement {
 
             if (roll >= keep) {
                 vegetation[index] = TerrainMap.VEG_BUSH;
+            }
+        }
+    }
+
+    /**
+     * Fill marsh ponds close to the open sea with land, so the sea edge is one clean shoreline
+     * instead of a maze of ponds and thin land bits (channels are kept).
+     *
+     * Args:
+     *     top
+     *         Heights (filled ponds get the water surface height, level with the marsh).
+     *     source
+     *         Which cells belong to the delta.
+     *     kind
+     *         0 land, 1 inland water, 2 sea.
+     *     surface
+     *         Lab surface codes.
+     *     vegetation
+     *         Lab vegetation codes.
+     *     width
+     *         Box width.
+     *     depth
+     *         Box depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Changes the arrays in place.
+     *
+     * Raises:
+     *     None
+     */
+    private void clearPondsNearSea(
+            float[] top,
+            boolean[] source,
+            byte[] kind,
+            byte[] surface,
+            byte[] vegetation,
+            int width,
+            int depth
+    ) {
+        double clear = settings.num("placement.pond_sea_clear");
+        float landTop = settings.integer("placement.water_top_y");
+        boolean[] sea = new boolean[kind.length];
+
+        for (int index = 0; index < kind.length; index++) {
+            sea[index] = source[index] && kind[index] == 2;
+        }
+
+        float[] toSea = net.lithodeltas.delta.DistanceField.compute(sea, width, depth);
+
+        for (int index = 0; index < kind.length; index++) {
+            if (source[index] && surface[index] == TerrainMap.POND && toSea[index] < clear) {
+                kind[index] = 0;
+                surface[index] = TerrainMap.MARSH;
+                vegetation[index] = TerrainMap.VEG_NONE;
+                top[index] = landTop;
             }
         }
     }
@@ -1497,6 +1712,8 @@ public final class DeltaPlacement {
         private final List<Vec2> line;
         private final double[] arc;
         private final Vec2 mouthTangent;
+        /** Per point: direction toward the sea, averaged over its two segments. */
+        private final Vec2[] tangents;
 
         /**
          * Build the frame from a center line.
@@ -1524,7 +1741,15 @@ public final class DeltaPlacement {
                 arc[index] = arc[index - 1] + line.get(index).distance(line.get(index - 1));
             }
 
-            this.mouthTangent = line.get(0).sub(line.get(Math.min(2, line.size() - 1))).normalized();
+            this.tangents = new Vec2[line.size()];
+
+            for (int index = 0; index < line.size(); index++) {
+                Vec2 before = line.get(Math.max(0, index - 1));
+                Vec2 after = line.get(Math.min(line.size() - 1, index + 1));
+                tangents[index] = before.sub(after).normalized();
+            }
+
+            this.mouthTangent = tangents[0];
         }
 
         /**
@@ -1574,7 +1799,9 @@ public final class DeltaPlacement {
 
             double t = (distance - arc[segment]) / Math.max(1e-9, arc[segment + 1] - arc[segment]);
             Vec2 base = Vec2.lerp(line.get(segment), line.get(segment + 1), t);
-            Vec2 tangent = line.get(segment).sub(line.get(segment + 1)).normalized();
+            // Directions blend smoothly between points, so the frame does not open wedges
+            // (gaps) or fold over at the points.
+            Vec2 tangent = Vec2.lerp(tangents[segment], tangents[segment + 1], t).normalized();
             Vec2 normal = new Vec2(-tangent.z(), tangent.x());
 
             return base.add(normal.scale(across));

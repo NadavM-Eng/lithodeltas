@@ -1403,6 +1403,55 @@ public final class DeltaWorld {
     }
 
     /**
+     * Whether an area overlaps a delta (delta weight at least world.structure_block_weight at
+     * any point of a world.structure_check_step grid, including the area's edges).
+     *
+     * Args:
+     *     minX
+     *         West edge.
+     *     minZ
+     *         North edge.
+     *     maxX
+     *         East edge.
+     *     maxZ
+     *         South edge.
+     *
+     * Returns:
+     *     True if it overlaps.
+     *
+     * Side effects:
+     *     May plan nearby deltas (cached).
+     *
+     * Raises:
+     *     None
+     */
+    public boolean overlapsDelta(
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ
+    ) {
+        int step = settings.world().integer("world.structure_check_step");
+        double threshold = settings.world().num("world.structure_block_weight");
+
+        for (int x = minX; ; x = Math.min(maxX, x + step)) {
+            for (int z = minZ; ; z = Math.min(maxZ, z + step)) {
+                if (column(x, z).weight() >= threshold) {
+                    return true;
+                }
+
+                if (z >= maxZ) {
+                    break;
+                }
+            }
+
+            if (x >= maxX) {
+                return false;
+            }
+        }
+    }
+
+    /**
      * The world's settings.
      *
      * Args:
