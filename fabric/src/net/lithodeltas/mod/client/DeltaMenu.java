@@ -22,8 +22,9 @@ import net.lithodeltas.mod.SettingsFile;
 import net.minecraft.network.chat.Component;
 
 /**
- * The mod's settings screen in Mod Menu (River, Delta, Look and Search tabs), built from the
- * bundled menu.properties. Saving writes the changed values into config/lithodeltas and
+ * The mod's settings screen in Mod Menu (Presets, River, Delta, Look and Search tabs), built
+ * from the bundled menu.properties. The Presets tab can reset everything to the defaults,
+ * load a preset, or save the current settings as a new preset. Saving writes the changed values into config/lithodeltas and
  * reloads the settings; they apply to land generated afterwards.
  */
 public final class DeltaMenu implements ModMenuApi {
@@ -49,7 +50,7 @@ public final class DeltaMenu implements ModMenuApi {
      *     tooltip
      *         Shown help.
      */
-    record Entry(
+    public record Entry(
             String section,
             String file,
             String key,
@@ -102,6 +103,29 @@ public final class DeltaMenu implements ModMenuApi {
         changes.put("world", new TreeMap<>());
         changes.put("lab", new TreeMap<>());
 
+        String keep = menu.text("menu.preset.keep");
+        String reset = menu.text("menu.preset.reset");
+        List<String> choices = new ArrayList<>(List.of(keep, reset));
+        choices.addAll(Presets.names());
+        String[] picked = {keep};
+        String[] saveAs = {""};
+        ConfigCategory presets = builder.getOrCreateCategory(Component.literal(menu.text("menu.preset.tab")));
+
+        presets.addEntry(entries.startTextDescription(Component.literal(menu.text("menu.preset.description"))).build());
+        presets.addEntry(entries.startSelector(Component.literal(menu.text("menu.preset.load")), choices.toArray(new String[0]), keep)
+                .setDefaultValue(keep)
+                .setTooltip(Component.literal(menu.text("menu.preset.load_tooltip")))
+                .setSaveConsumer(value -> picked[0] = value)
+                .build());
+        presets.addEntry(entries.startStrField(Component.literal(menu.text("menu.preset.save")), "")
+                .setDefaultValue("")
+                .setTooltip(Component.literal(menu.text("menu.preset.save_tooltip")))
+                .setErrorSupplier(value -> value.isBlank() || Presets.validName(value)
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(Component.literal(menu.text("menu.preset.bad_name"))))
+                .setSaveConsumer(value -> saveAs[0] = value.trim())
+                .build());
+
         for (Entry entry : entries(menu)) {
             ConfigCategory category = categories.computeIfAbsent(entry.section(), name -> {
                 ConfigCategory made = builder.getOrCreateCategory(Component.literal(name));
@@ -146,7 +170,24 @@ public final class DeltaMenu implements ModMenuApi {
             }
         }
 
-        builder.setSavingRunnable(() -> save(changes));
+        builder.setSavingRunnable(() -> {
+            Map<String, Map<String, String>> values = changes;
+
+            if (picked[0].equals(reset)) {
+                values = Presets.defaults(entries(menu), defaults("world"), defaults("lab"));
+            } else if (!picked[0].equals(keep)) {
+                values = Presets.load(picked[0], entries(menu), current);
+            }
+
+            save(values);
+
+            if (!saveAs[0].isEmpty()) {
+                Presets.save(saveAs[0], entries(menu), LithoDeltasMod.settings());
+            }
+
+            picked[0] = keep;
+            saveAs[0] = "";
+        });
 
         return builder.build();
     }
@@ -178,7 +219,13 @@ public final class DeltaMenu implements ModMenuApi {
             System.err.println("[lithodeltas] cannot save settings: " + failure);
         }
 
-        changes.values().forEach(Map::clear);
+        changes.values().forEach(map -> {
+            try {
+                map.clear();
+            } catch (UnsupportedOperationException ignored) {
+                // preset values are read-only copies
+            }
+        });
     }
 
     /**
@@ -198,7 +245,7 @@ public final class DeltaMenu implements ModMenuApi {
      *     IllegalArgumentException
      *         If a line is malformed.
      */
-    static List<Entry> entries(
+    public static List<Entry> entries(
             DeltaSettings menu
     ) {
         List<Entry> list = new ArrayList<>();
@@ -260,7 +307,7 @@ public final class DeltaMenu implements ModMenuApi {
      *     IllegalStateException
      *         If they are missing.
      */
-    private static DeltaSettings defaults(
+    static DeltaSettings defaults(
             String file
     ) {
         return bundled(file.equals("lab") ? "delta-lab.properties" : "world.properties");
