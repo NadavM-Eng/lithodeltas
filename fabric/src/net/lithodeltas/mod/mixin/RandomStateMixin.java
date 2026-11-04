@@ -63,7 +63,7 @@ public abstract class RandomStateMixin {
             CallbackInfo callback
     ) {
         DeltaWorld.Installed installed = DeltaWorld.install((RandomState) (Object) this, settings, router, seed,
-                LithoDeltasMod.settings());
+                LithoDeltasMod.settings(), sampler);
 
         if (installed != null) {
             this.router = installed.router();

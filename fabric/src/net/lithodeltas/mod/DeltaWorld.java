@@ -71,6 +71,9 @@ public final class DeltaWorld {
      *         The world seed.
      *     settings
      *         The mod settings, or null if not loaded (then nothing changes).
+     *     original
+     *         The RandomState's own climate sampler (fields other mods added to it, such as
+     *         Fabric API's seed, are copied to the new one).
      *
      * Returns:
      *     The router to use (wrapped, or the same one if this world gets no deltas), and the
@@ -87,7 +90,8 @@ public final class DeltaWorld {
             NoiseGeneratorSettings generatorSettings,
             NoiseRouter router,
             long seed,
-            Settings settings
+            Settings settings,
+            Climate.Sampler original
     ) {
         boolean wanted = settings != null
                 && settings.world().flag("world.enabled")
@@ -123,7 +127,7 @@ public final class DeltaWorld {
                 router.veinToggle(),
                 router.veinRidged(),
                 router.veinGap());
-        Climate.Sampler sampler = new Climate.Sampler(
+        Climate.Sampler fresh = new Climate.Sampler(
                 wrapped.temperature(),
                 wrapped.vegetation(),
                 wrapped.continents(),
@@ -131,8 +135,9 @@ public final class DeltaWorld {
                 wrapped.depth(),
                 wrapped.ridges(),
                 generatorSettings.spawnTarget());
+        copyExtraFields(original, fresh);
 
-        return new Installed(wrapped, sampler);
+        return new Installed(wrapped, fresh);
     }
 
     /**
@@ -167,6 +172,53 @@ public final class DeltaWorld {
         }
 
         return new DeltaDensity(original, world, DeltaDensity.Kind.SURFACE);
+    }
+
+    /**
+     * Copy fields that other mods added to Climate.Sampler (not part of the record, for
+     * example Fabric API's biome seed) from the original sampler to the new one.
+     *
+     * Args:
+     *     from
+     *         The original sampler.
+     *     to
+     *         The new sampler.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes fields of the new sampler.
+     *
+     * Raises:
+     *     IllegalStateException
+     *         If a field cannot be copied.
+     */
+    private static void copyExtraFields(
+            Climate.Sampler from,
+            Climate.Sampler to
+    ) {
+        java.util.Set<String> recordFields = new java.util.HashSet<>();
+
+        for (java.lang.reflect.RecordComponent component : Climate.Sampler.class.getRecordComponents()) {
+            recordFields.add(component.getName());
+        }
+
+        for (java.lang.reflect.Field field : Climate.Sampler.class.getDeclaredFields()) {
+            boolean extra = !recordFields.contains(field.getName())
+                    && !java.lang.reflect.Modifier.isStatic(field.getModifiers());
+
+            if (!extra) {
+                continue;
+            }
+
+            try {
+                field.setAccessible(true);
+                field.set(to, field.get(from));
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("lithodeltas: cannot copy Climate.Sampler." + field.getName(), failure);
+            }
+        }
     }
 
     /** A wrapped router and the climate sampler built from it. */
