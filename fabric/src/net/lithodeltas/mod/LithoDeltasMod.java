@@ -1,0 +1,134 @@
+package net.lithodeltas.mod;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.lithodeltas.delta.DeltaSettings;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+
+/**
+ * Mod entry point: loads the settings and registers the delta density type.
+ */
+public final class LithoDeltasMod implements ModInitializer {
+
+    private static volatile DeltaWorld.Settings settings;
+
+    /**
+     * The loaded settings (null until the mod has initialized).
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The settings, or null.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public static DeltaWorld.Settings settings() {
+        return settings;
+    }
+
+    /**
+     * Set the settings directly (used by the offline world preview).
+     *
+     * Args:
+     *     loaded
+     *         The settings.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Replaces the settings used by new worlds.
+     *
+     * Raises:
+     *     None
+     */
+    public static void useSettings(
+            DeltaWorld.Settings loaded
+    ) {
+        settings = loaded;
+    }
+
+    /**
+     * Load settings from config/lithodeltas (writing the defaults there the first time) and
+     * register the lithodeltas:delta density type.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Creates config files; registers a density function type.
+     *
+     * Raises:
+     *     IllegalStateException
+     *         If a config file cannot be read or written.
+     */
+    @Override
+    public void onInitialize() {
+        Path folder = FabricLoader.getInstance().getConfigDir().resolve("lithodeltas");
+
+        try {
+            Files.createDirectories(folder);
+            DeltaSettings lab = DeltaSettings.load(defaultFile(folder, "delta-lab.properties"));
+            DeltaSettings world = DeltaSettings.load(defaultFile(folder, "world.properties"));
+            settings = new DeltaWorld.Settings(lab, world);
+        } catch (IOException failure) {
+            throw new IllegalStateException("lithodeltas: cannot load settings", failure);
+        }
+
+        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.parse("lithodeltas:delta"),
+                DeltaDensity.CODEC.codec());
+    }
+
+    /**
+     * Path of a config file, copying the bundled default there if it is missing.
+     *
+     * Args:
+     *     folder
+     *         The config folder.
+     *     name
+     *         File name.
+     *
+     * Returns:
+     *     The file path.
+     *
+     * Side effects:
+     *     May write the default file.
+     *
+     * Raises:
+     *     IOException
+     *         If the default cannot be copied.
+     */
+    private static Path defaultFile(
+            Path folder,
+            String name
+    ) throws IOException {
+        Path file = folder.resolve(name);
+
+        if (!Files.exists(file)) {
+            try (InputStream in = LithoDeltasMod.class.getResourceAsStream("/lithodeltas/defaults/" + name)) {
+                if (in == null) {
+                    throw new IOException("missing bundled default " + name);
+                }
+
+                Files.copy(in, file);
+            }
+        }
+
+        return file;
+    }
+}

@@ -1,0 +1,586 @@
+package net.lithodeltas.mod;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import net.lithodeltas.delta.DeltaGenerator;
+import net.lithodeltas.delta.DeltaSettings;
+import net.lithodeltas.world.DeltaPlacement;
+import net.lithodeltas.world.DeltaRaster;
+import net.lithodeltas.world.MouthFinder;
+import net.lithodeltas.world.RiverMouth;
+import net.lithodeltas.world.TerrainSampler;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.levelgen.DensityFunction;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.NoiseRouter;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.synth.NormalNoise;
+
+/**
+ * The deltas of one world: finds mouths near the chunks being generated, plans a delta for
+ * each (once, cached per world seed) and answers "how much delta is in this column".
+ *
+ * Mouths are searched region by region (world.region_size blocks), only when a chunk near
+ * the region is generated. Plans are shared by every RandomState with the same seed, so
+ * other mods that build their own copy (Voxy, C2ME, Streams Reflowing) see the same deltas.
+ */
+public final class DeltaWorld {
+
+    /** One column's delta values. */
+    public record Column(
+            float weight,
+            int top,
+            boolean land,
+            double landContinents
+    ) {
+    }
+
+    private static final Column NONE = new Column(0, 0, false, 0);
+    private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
+
+    private final Settings settings;
+    private final Plans plans;
+    private final TerrainSampler sampler;
+    private final ThreadLocal<ChunkCache> cache = ThreadLocal.withInitial(ChunkCache::new);
+
+    /** Settings loaded from the three config files. */
+    public record Settings(
+            DeltaSettings lab,
+            DeltaSettings world
+    ) {
+    }
+
+    /**
+     * Wrap a freshly built RandomState's terrain functions with the deltas.
+     *
+     * Args:
+     *     state
+     *         The RandomState being built.
+     *     generatorSettings
+     *         Its noise settings (only worlds with world.sea_level get deltas).
+     *     router
+     *         Its wired noise router.
+     *     seed
+     *         The world seed.
+     *     settings
+     *         The mod settings, or null if not loaded (then nothing changes).
+     *
+     * Returns:
+     *     The router to use (wrapped, or the same one if this world gets no deltas), and the
+     *     matching climate sampler.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public static Installed install(
+            RandomState state,
+            NoiseGeneratorSettings generatorSettings,
+            NoiseRouter router,
+            long seed,
+            Settings settings
+    ) {
+        boolean wanted = settings != null
+                && settings.world().flag("world.enabled")
+                && generatorSettings.seaLevel() == settings.world().integer("world.sea_level");
+
+        if (!wanted) {
+            return null;
+        }
+
+        NormalNoise rivers;
+
+        try {
+            rivers = state.getOrCreateNoise(ResourceKey.create(Registries.NOISE,
+                    Identifier.parse(settings.world().text("world.rivers_noise"))));
+        } catch (RuntimeException missing) {
+            return null;
+        }
+
+        DeltaWorld world = new DeltaWorld(settings, seed, rivers, router);
+        NoiseRouter wrapped = new NoiseRouter(
+                router.barrierNoise(),
+                router.fluidLevelFloodednessNoise(),
+                router.fluidLevelSpreadNoise(),
+                router.lavaNoise(),
+                router.temperature(),
+                router.vegetation(),
+                new DeltaDensity(router.continents(), world, DeltaDensity.Kind.CONTINENTS),
+                router.erosion(),
+                router.depth(),
+                router.ridges(),
+                surface(router.preliminarySurfaceLevel(), world, settings),
+                new DeltaDensity(router.finalDensity(), world, DeltaDensity.Kind.FINAL),
+                router.veinToggle(),
+                router.veinRidged(),
+                router.veinGap());
+        Climate.Sampler sampler = new Climate.Sampler(
+                wrapped.temperature(),
+                wrapped.vegetation(),
+                wrapped.continents(),
+                wrapped.erosion(),
+                wrapped.depth(),
+                wrapped.ridges(),
+                generatorSettings.spawnTarget());
+
+        return new Installed(wrapped, sampler);
+    }
+
+    /**
+     * The preliminary surface level, wrapped only if world.wrap_preliminary_surface is on.
+     * Off by default: wrapping it made chunk generation about 7 times slower in the offline
+     * test (2026-11-03), and the aquifer still fills the delta's channels without it.
+     *
+     * Args:
+     *     original
+     *         The router's preliminary surface level.
+     *     world
+     *         The deltas.
+     *     settings
+     *         Mod settings.
+     *
+     * Returns:
+     *     The function to use.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static DensityFunction surface(
+            DensityFunction original,
+            DeltaWorld world,
+            Settings settings
+    ) {
+        if (!settings.world().flag("world.wrap_preliminary_surface")) {
+            return original;
+        }
+
+        return new DeltaDensity(original, world, DeltaDensity.Kind.SURFACE);
+    }
+
+    /** A wrapped router and the climate sampler built from it. */
+    public record Installed(
+            NoiseRouter router,
+            Climate.Sampler sampler
+    ) {
+    }
+
+    /**
+     * Create the delta view of one RandomState.
+     *
+     * Args:
+     *     settings
+     *         Mod settings.
+     *     seed
+     *         World seed.
+     *     rivers
+     *         Lithosphere's rivers noise for this world.
+     *     router
+     *         The unwrapped router (real terrain, used to find mouths and coasts).
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private DeltaWorld(
+            Settings settings,
+            long seed,
+            NormalNoise rivers,
+            NoiseRouter router
+    ) {
+        this.settings = settings;
+        this.plans = PLANS.computeIfAbsent(seed, key -> new Plans(seed));
+        this.sampler = new RealTerrain(rivers, router.continents(), router.finalDensity(), settings.world());
+    }
+
+    /**
+     * Slope of the delta's terrain value per block above/below its surface.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The slope.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public double densitySlope() {
+        return settings.world().num("world.density_slope");
+    }
+
+    /**
+     * The delta values of a column (strongest delta wins where two overlap).
+     *
+     * Args:
+     *     x
+     *         Block x.
+     *     z
+     *         Block z.
+     *
+     * Returns:
+     *     The column's values (weight 0 outside every delta).
+     *
+     * Side effects:
+     *     Plans the deltas near this column's chunk the first time (cached).
+     *
+     * Raises:
+     *     None
+     */
+    public Column column(
+            int x,
+            int z
+    ) {
+        ChunkCache local = cache.get();
+
+        if (local.x == x && local.z == z && local.column != null) {
+            return local.column;
+        }
+
+        int chunkX = x >> 4;
+        int chunkZ = z >> 4;
+
+        if (local.rasters == null || local.chunkX != chunkX || local.chunkZ != chunkZ) {
+            local.rasters = rastersFor(chunkX, chunkZ);
+            local.chunkX = chunkX;
+            local.chunkZ = chunkZ;
+        }
+
+        Column best = NONE;
+
+        for (DeltaRaster raster : local.rasters) {
+            int index = raster.indexOf(x, z);
+
+            if (index >= 0 && raster.weight()[index] > best.weight()) {
+                best = new Column(raster.weight()[index], raster.top()[index], raster.land()[index],
+                        raster.landContinents());
+            }
+        }
+
+        local.x = x;
+        local.z = z;
+        local.column = best;
+
+        return best;
+    }
+
+    /**
+     * Every planned delta that touches a chunk.
+     *
+     * Args:
+     *     chunkX
+     *         Chunk x.
+     *     chunkZ
+     *         Chunk z.
+     *
+     * Returns:
+     *     The deltas (rasters) overlapping the chunk.
+     *
+     * Side effects:
+     *     Scans regions and plans deltas the first time they are needed.
+     *
+     * Raises:
+     *     None
+     */
+    private List<DeltaRaster> rastersFor(
+            int chunkX,
+            int chunkZ
+    ) {
+        int regionSize = settings.world().integer("world.region_size");
+        int reach = settings.world().integer("world.delta_reach");
+        int minX = chunkX * 16;
+        int minZ = chunkZ * 16;
+        int firstRegionX = Math.floorDiv(minX - reach, regionSize);
+        int lastRegionX = Math.floorDiv(minX + 16 + reach, regionSize);
+        int firstRegionZ = Math.floorDiv(minZ - reach, regionSize);
+        int lastRegionZ = Math.floorDiv(minZ + 16 + reach, regionSize);
+        List<DeltaRaster> found = new ArrayList<>();
+
+        for (int regionX = firstRegionX; regionX <= lastRegionX; regionX++) {
+            for (int regionZ = firstRegionZ; regionZ <= lastRegionZ; regionZ++) {
+                for (RiverMouth mouth : mouthsIn(regionX, regionZ)) {
+                    boolean near = Math.abs(mouth.position().x() - (minX + 8)) <= reach + 8
+                            && Math.abs(mouth.position().z() - (minZ + 8)) <= reach + 8;
+
+                    if (!near) {
+                        continue;
+                    }
+
+                    DeltaRaster raster = rasterFor(mouth);
+
+                    if (raster != null && raster.overlaps(minX, minZ, minX + 16, minZ + 16)) {
+                        found.add(raster);
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /**
+     * The mouths whose position lies in one region (scanned once per world seed).
+     *
+     * Args:
+     *     regionX
+     *         Region x.
+     *     regionZ
+     *         Region z.
+     *
+     * Returns:
+     *     The mouths.
+     *
+     * Side effects:
+     *     Scans the region the first time.
+     *
+     * Raises:
+     *     None
+     */
+    public List<RiverMouth> mouthsIn(
+            int regionX,
+            int regionZ
+    ) {
+        long key = ((long) regionX << 32) ^ (regionZ & 0xffffffffL);
+
+        return plans.regions.computeIfAbsent(key, ignored -> scanRegion(regionX, regionZ));
+    }
+
+    /**
+     * Scan one region for mouths (with a margin, keeping only mouths inside the region).
+     *
+     * Args:
+     *     regionX
+     *         Region x.
+     *     regionZ
+     *         Region z.
+     *
+     * Returns:
+     *     The mouths inside the region.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private List<RiverMouth> scanRegion(
+            int regionX,
+            int regionZ
+    ) {
+        int size = settings.world().integer("world.region_size");
+        int margin = settings.world().integer("world.scan_margin");
+        int minX = regionX * size;
+        int minZ = regionZ * size;
+        MouthFinder finder = new MouthFinder(sampler, settings.world());
+        List<RiverMouth> inside = new ArrayList<>();
+
+        for (RiverMouth mouth : finder.find(minX - margin, minZ - margin, minX + size + margin, minZ + size + margin)) {
+            boolean ours = mouth.position().x() >= minX && mouth.position().x() < minX + size
+                    && mouth.position().z() >= minZ && mouth.position().z() < minZ + size;
+
+            if (ours) {
+                inside.add(mouth);
+            }
+        }
+
+        return inside;
+    }
+
+    /**
+     * The planned delta of a mouth (generated and placed once per world seed).
+     *
+     * Args:
+     *     mouth
+     *         The mouth.
+     *
+     * Returns:
+     *     The placed delta, or null if planning failed.
+     *
+     * Side effects:
+     *     Generates the delta the first time.
+     *
+     * Raises:
+     *     None
+     */
+    private DeltaRaster rasterFor(
+            RiverMouth mouth
+    ) {
+        long key = ((long) Math.round(mouth.position().x()) << 32) ^ (Math.round(mouth.position().z()) & 0xffffffffL);
+
+        return plans.rasters.computeIfAbsent(key, ignored -> plan(mouth)).orElse(null);
+    }
+
+    /**
+     * Generate a lab delta sized to the river and lay it on the mouth.
+     *
+     * Args:
+     *     mouth
+     *         The mouth.
+     *
+     * Returns:
+     *     The placed delta, or empty if anything failed.
+     *
+     * Side effects:
+     *     Logs failures to standard error.
+     *
+     * Raises:
+     *     None
+     */
+    private java.util.Optional<DeltaRaster> plan(
+            RiverMouth mouth
+    ) {
+        try {
+            DeltaSettings lab = scaledToRiver(mouth.width());
+            long deltaSeed = plans.seed ^ (Math.round(mouth.position().x()) * 341873128712L)
+                    ^ (Math.round(mouth.position().z()) * 132897987541L);
+            DeltaGenerator.Result result = new DeltaGenerator(lab).generate(deltaSeed);
+
+            return java.util.Optional.of(new DeltaPlacement(settings.world(), sampler).place(result.map(), mouth));
+        } catch (RuntimeException failure) {
+            System.err.println("[lithodeltas] delta planning failed at " + mouth.position() + ": " + failure);
+
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * Lab settings scaled to a river's width: the whole delta grows with the river.
+     *
+     * Args:
+     *     riverWidth
+     *         Measured river width in blocks.
+     *
+     * Returns:
+     *     Lab settings with size and channel widths multiplied, and the lab's random river
+     *     arrival angle replaced (the real river sets the direction).
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private DeltaSettings scaledToRiver(
+            double riverWidth
+    ) {
+        DeltaSettings world = settings.world();
+        double factor = riverWidth / world.num("world.reference_river_width");
+        factor = Math.max(world.num("world.river_scale_min"), Math.min(world.num("world.river_scale_max"), factor));
+        Map<String, String> overrides = new HashMap<>();
+        String[] keys = {
+                "delta.size_multiplier",
+                "channel.main.width_start",
+                "channel.main.width_end",
+                "channel.branch.width_start",
+                "channel.branch.width_end"
+        };
+
+        for (String key : keys) {
+            overrides.put(key, Double.toString(settings.lab().num(key) * factor));
+        }
+
+        overrides.put("delta.river_angle_max_degrees", world.text("world.river_angle_max_degrees"));
+
+        return settings.lab().withOverrides(overrides);
+    }
+
+    /** Per-seed shared caches. */
+    private static final class Plans {
+
+        private final long seed;
+        private final Map<Long, List<RiverMouth>> regions = new ConcurrentHashMap<>();
+        private final Map<Long, java.util.Optional<DeltaRaster>> rasters = new ConcurrentHashMap<>();
+
+        Plans(
+                long seed
+        ) {
+            this.seed = seed;
+        }
+    }
+
+    /** Per-thread cache of the last chunk and column asked for. */
+    private static final class ChunkCache {
+
+        private int chunkX;
+        private int chunkZ;
+        private List<DeltaRaster> rasters;
+        private int x = Integer.MIN_VALUE;
+        private int z = Integer.MIN_VALUE;
+        private Column column;
+    }
+
+    /** Reads the real (unwrapped) terrain for the mouth finder and placement. */
+    private static final class RealTerrain implements TerrainSampler {
+
+        private final NormalNoise rivers;
+        private final DensityFunction continents;
+        private final DensityFunction finalDensity;
+        private final DeltaSettings world;
+
+        RealTerrain(
+                NormalNoise rivers,
+                DensityFunction continents,
+                DensityFunction finalDensity,
+                DeltaSettings world
+        ) {
+            this.rivers = rivers;
+            this.continents = continents;
+            this.finalDensity = finalDensity;
+            this.world = world;
+        }
+
+        @Override
+        public double river(
+                double x,
+                double z
+        ) {
+            double scale = world.num("world.rivers_xz_scale");
+
+            return rivers.getValue(x * scale, 0, z * scale);
+        }
+
+        @Override
+        public double continents(
+                double x,
+                double z
+        ) {
+            return continents.compute(new DensityFunction.SinglePointContext((int) Math.floor(x), 0, (int) Math.floor(z)));
+        }
+
+        @Override
+        public int groundHeight(
+                int x,
+                int z
+        ) {
+            int top = world.integer("world.ground_scan_top");
+            int bottom = world.integer("world.ground_scan_bottom");
+
+            for (int y = top; y > bottom; y--) {
+                if (finalDensity.compute(new DensityFunction.SinglePointContext(x, y, z)) > 0) {
+                    return y;
+                }
+            }
+
+            return bottom;
+        }
+    }
+}

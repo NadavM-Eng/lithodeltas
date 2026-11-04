@@ -1,0 +1,4 @@
+Source of lithodeltas 0.1.0.
+Rebuilt from the archives kept during development and checked by compiling it: every class
+comes out byte-for-byte identical to the released lithodeltas-0.1.0.jar.
+config/ holds the defaults bundled in that jar (mouths.properties = world.properties).
