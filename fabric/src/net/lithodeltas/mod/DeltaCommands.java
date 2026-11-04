@@ -167,7 +167,7 @@ public final class DeltaCommands {
         String what = wanted == null ? "any delta" : "a delta inheriting " + wanted.asPrintable();
         Predicate<Holder<Biome>> filter = wanted == null ? null : wanted::test;
 
-        tell(source, Component.literal(String.format(Locale.ROOT,
+        tell(source, gray(String.format(Locale.ROOT,
                 "Searching for %s within %,d blocks (runs in the background)...", what, distance)));
 
         startThread("lithodeltas locate", () -> {
@@ -186,18 +186,16 @@ public final class DeltaCommands {
                 return;
             }
 
-            int x = (int) Math.round(found.mouth().position().x());
-            int z = (int) Math.round(found.mouth().position().z());
-            Component where = ComponentUtils.wrapInSquareBrackets(Component.translatable("chat.coordinates", x, "~", z))
-                    .withStyle(style -> style.withColor(ChatFormatting.GREEN)
-                            .withClickEvent(new ClickEvent.SuggestCommand("/tp @s " + x + " ~ " + z))
-                            .withHoverEvent(new HoverEvent.ShowText(Component.translatable("chat.coordinates.tooltip"))));
-
-            tell(source, Component.literal("The nearest delta is at ")
-                    .append(where)
-                    .append(Component.literal(String.format(Locale.ROOT,
-                            " (%,d blocks away). It inherits %s; the river is %.0f blocks wide. Took %.1f s.",
-                            Math.round(found.distance()), name(found.biome()), found.mouth().width(), seconds))));
+            tell(source, Component.literal("Delta found").withStyle(ChatFormatting.GOLD)
+                    .append(gray(String.format(Locale.ROOT, "  (searched for %.1f s)", seconds))));
+            tell(source, gray(" Location: ")
+                    .append(coordinates(found))
+                    .append(Component.literal(String.format(Locale.ROOT, "  %,d blocks away", Math.round(found.distance())))
+                            .withStyle(ChatFormatting.YELLOW)));
+            tell(source, gray(" Inherits: ").append(biomeName(found.biome())));
+            tell(source, gray(" River width: ")
+                    .append(Component.literal(String.format(Locale.ROOT, "%.0f blocks", found.mouth().width()))
+                            .withStyle(ChatFormatting.WHITE)));
         });
 
         return 1;
@@ -237,7 +235,7 @@ public final class DeltaCommands {
         int originZ = (int) Math.floor(source.getPosition().z);
         long seed = source.getLevel().getSeed();
 
-        tell(source, Component.literal(String.format(Locale.ROOT,
+        tell(source, gray(String.format(Locale.ROOT,
                 "Surveying every delta within %,d blocks (runs in the background)...", distance)));
 
         startThread("lithodeltas survey", () -> {
@@ -246,9 +244,13 @@ public final class DeltaCommands {
             List<DeltaLocator.Found> all = locator.survey(originX, originZ, distance,
                     progress -> report(source, progress, lastReport), () -> false);
             double seconds = (System.nanoTime() - start) / 1e9;
-            Map<String, int[]> perBiome = new TreeMap<>();
+            Map<String, List<DeltaLocator.Found>> perBiome = new TreeMap<>();
             Path file = FabricLoader.getInstance().getConfigDir().resolve("lithodeltas").resolve("surveys")
                     .resolve(String.format(Locale.ROOT, "survey_%d_%d_%d_%d.csv", seed, originX, originZ, distance));
+
+            for (DeltaLocator.Found found : all) {
+                perBiome.computeIfAbsent(name(found.biome()), ignored -> new java.util.ArrayList<>()).add(found);
+            }
 
             try {
                 Files.createDirectories(file.getParent());
@@ -257,12 +259,9 @@ public final class DeltaCommands {
                     out.write("x,z,distance,river_width,inherited_biome\n");
 
                     for (DeltaLocator.Found found : all) {
-                        String biome = name(found.biome());
-
-                        perBiome.computeIfAbsent(biome, ignored -> new int[1])[0]++;
                         out.write(String.format(Locale.ROOT, "%d,%d,%d,%.1f,%s%n",
                                 Math.round(found.mouth().position().x()), Math.round(found.mouth().position().z()),
-                                Math.round(found.distance()), found.mouth().width(), biome));
+                                Math.round(found.distance()), found.mouth().width(), name(found.biome())));
                     }
                 }
             } catch (IOException failure) {
@@ -270,15 +269,27 @@ public final class DeltaCommands {
                         .withStyle(ChatFormatting.RED));
             }
 
-            StringBuilder summary = new StringBuilder();
+            tell(source, Component.literal(String.format(Locale.ROOT,
+                    "Survey done: %d deltas, %d inherited biomes", all.size(), perBiome.size()))
+                    .withStyle(ChatFormatting.GOLD)
+                    .append(gray(String.format(Locale.ROOT, "  (within %,d blocks, %.1f s)", distance, seconds))));
 
-            for (Map.Entry<String, int[]> entry : perBiome.entrySet()) {
-                summary.append("\n  ").append(entry.getKey()).append(": ").append(entry.getValue()[0]);
+            List<List<DeltaLocator.Found>> groups = new java.util.ArrayList<>(perBiome.values());
+
+            groups.sort((a, b) -> b.size() - a.size());
+
+            for (List<DeltaLocator.Found> group : groups) {
+                DeltaLocator.Found nearest = group.get(0);
+
+                tell(source, Component.literal(String.format(Locale.ROOT, " %3d x ", group.size()))
+                        .withStyle(ChatFormatting.YELLOW)
+                        .append(biomeName(nearest.biome()))
+                        .append(gray("  nearest "))
+                        .append(coordinates(nearest))
+                        .append(gray(String.format(Locale.ROOT, " %,d blocks", Math.round(nearest.distance())))));
             }
 
-            tell(source, Component.literal(String.format(Locale.ROOT,
-                    "Survey done: %d deltas in %d inherited biomes within %,d blocks (took %.1f s). Saved to %s%s",
-                    all.size(), perBiome.size(), distance, seconds, file.getFileName(), summary)));
+            tell(source, gray("Full list saved to config/lithodeltas/surveys/" + file.getFileName()));
         });
 
         return 1;
@@ -398,7 +409,7 @@ public final class DeltaCommands {
 
         tell(source, Component.literal(String.format(Locale.ROOT,
                 "...checked everything within %,d blocks (%.0f%% of the area, %d regions)",
-                progress.searchedDistance(), done, progress.regions())).withStyle(ChatFormatting.GRAY));
+                progress.searchedDistance(), done, progress.regions())).withStyle(ChatFormatting.DARK_GRAY));
     }
 
     /**
@@ -424,6 +435,92 @@ public final class DeltaCommands {
             Component message
     ) {
         source.getServer().execute(() -> source.sendSuccess(() -> message, false));
+    }
+
+    /**
+     * Gray text for labels and side notes.
+     *
+     * Args:
+     *     text
+     *         The text.
+     *
+     * Returns:
+     *     The component.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static net.minecraft.network.chat.MutableComponent gray(
+            String text
+    ) {
+        return Component.literal(text).withStyle(ChatFormatting.GRAY);
+    }
+
+    /**
+     * A delta's coordinates in green brackets; clicking puts a /tp command in the chat box.
+     *
+     * Args:
+     *     found
+     *         The delta.
+     *
+     * Returns:
+     *     The component.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static Component coordinates(
+            DeltaLocator.Found found
+    ) {
+        int x = (int) Math.round(found.mouth().position().x());
+        int z = (int) Math.round(found.mouth().position().z());
+
+        return ComponentUtils.wrapInSquareBrackets(Component.translatable("chat.coordinates", x, "~", z))
+                .withStyle(style -> style.withColor(ChatFormatting.GREEN)
+                        .withClickEvent(new ClickEvent.SuggestCommand("/tp @s " + x + " ~ " + z))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.translatable("chat.coordinates.tooltip"))));
+    }
+
+    /**
+     * A biome's display name in aqua (from the language files, else made from its id, e.g.
+     * "Mediterranean Steppe"); hovering shows the id.
+     *
+     * Args:
+     *     biome
+     *         The biome.
+     *
+     * Returns:
+     *     The component.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static Component biomeName(
+            Holder<Biome> biome
+    ) {
+        String id = name(biome);
+        String key = "biome." + id.replace(':', '.');
+
+        StringBuilder pretty = new StringBuilder();
+
+        for (String word : id.substring(id.indexOf(':') + 1).split("_")) {
+            if (!word.isEmpty()) {
+                pretty.append(pretty.isEmpty() ? "" : " ").append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            }
+        }
+
+        return Component.translatableWithFallback(key, pretty.toString())
+                .withStyle(style -> style.withColor(ChatFormatting.AQUA)
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(id))));
     }
 
     /**

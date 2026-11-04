@@ -56,7 +56,10 @@ public final class DeltaWorld {
     }
 
     private static final Column NONE = new Column(0, 0, false, false, 0, 0, 0, 0);
-    private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
+    /** Plans per seed, held weakly: they live as long as some world of that seed does. */
+    private static final Map<Long, java.lang.ref.WeakReference<Plans>> PLANS = new HashMap<>();
+    /** Per thread: the last chunk and column asked for (one per thread, whatever the world). */
+    private static final ThreadLocal<ChunkCache> CACHE = ThreadLocal.withInitial(ChunkCache::new);
     private static volatile java.nio.file.Path cacheFolder;
     private static final ThreadLocal<DeltaRiverInput.Slot> PENDING_SLOT = new ThreadLocal<>();
     private static final ThreadLocal<ValleyField> PLANNING = new ThreadLocal<>();
@@ -66,8 +69,8 @@ public final class DeltaWorld {
     private final Settings settings;
     private final Plans plans;
     private final TerrainSampler sampler;
-    private final ThreadLocal<ChunkCache> cache = ThreadLocal.withInitial(ChunkCache::new);
     private final DeltaPainter painter;
+    private final double valleyFloorNoise;
 
     /** Settings loaded from the three config files. */
     public record Settings(
@@ -112,6 +115,47 @@ public final class DeltaWorld {
             Settings settings,
             Climate.Sampler original
     ) {
+        return install(state, generatorSettings, router, seed, settings, original, null);
+    }
+
+    /**
+     * Install the deltas, sampling the terrain through an uncompiled copy of the router
+     * (faster for single columns: the mod adds its own column caches to it).
+     *
+     * Args:
+     *     state
+     *         The RandomState being built.
+     *     generatorSettings
+     *         Its noise settings.
+     *     router
+     *         Its router (possibly compiled by other mods).
+     *     seed
+     *         World seed.
+     *     settings
+     *         Mod settings.
+     *     original
+     *         Its climate sampler.
+     *     plain
+     *         The router before other mods changed it (null = use router).
+     *
+     * Returns:
+     *     The wrapped router and sampler, or null if this is not a delta world.
+     *
+     * Side effects:
+     *     Registers the delta world for the RandomState.
+     *
+     * Raises:
+     *     None
+     */
+    public static Installed install(
+            RandomState state,
+            NoiseGeneratorSettings generatorSettings,
+            NoiseRouter router,
+            long seed,
+            Settings settings,
+            Climate.Sampler original,
+            NoiseRouter plain
+    ) {
         boolean wanted = settings != null
                 && settings.world().flag("world.enabled")
                 && generatorSettings.seaLevel() == settings.world().integer("world.sea_level");
@@ -129,7 +173,7 @@ public final class DeltaWorld {
             return null;
         }
 
-        DeltaWorld world = new DeltaWorld(settings, seed, rivers, router);
+        DeltaWorld world = new DeltaWorld(settings, seed, rivers, plain != null ? plain : router);
         WORLDS.put(state, world);
         NoiseRouter wrapped = new NoiseRouter(
                 router.barrierNoise(),
@@ -389,7 +433,7 @@ public final class DeltaWorld {
      *     None
      */
     public double valleyFloorNoise() {
-        return settings.world().num("world.valley_floor_noise");
+        return valleyFloorNoise;
     }
 
     /**
@@ -577,7 +621,9 @@ public final class DeltaWorld {
             net.minecraft.world.level.biome.BiomeSource source,
             Climate.Sampler sampler
     ) {
-        return plans.biomes.computeIfAbsent(raster, ignored -> firstLandBiome(raster.biomeSamples(), source, sampler));
+        long key = ((long) raster.minX() << 32) ^ (raster.minZ() & 0xffffffffL);
+
+        return plans.biomes.computeIfAbsent(key, ignored -> firstLandBiome(raster.biomeSamples(), source, sampler));
     }
 
     /**
@@ -758,12 +804,11 @@ public final class DeltaWorld {
             NoiseRouter router
     ) {
         this.settings = settings;
-        this.plans = PLANS.computeIfAbsent(seed, key -> new Plans(seed,
-                cacheFolder != null && settings.world().flag("world.mouth_cache")
-                        ? new MouthCache(cacheFolder, seed, settings.world()) : null));
+        this.plans = plansFor(seed, settings);
         double riverScale = 1 / settings.world().num("rivers.size_multiplier");
         this.sampler = new RealTerrain(rivers, riverScale, router.continents(), router.finalDensity(), settings.world());
         this.painter = new DeltaPainter(this, settings.world());
+        this.valleyFloorNoise = settings.world().num("world.valley_floor_noise");
     }
 
     /**
@@ -845,7 +890,13 @@ public final class DeltaWorld {
             int x,
             int z
     ) {
-        ChunkCache local = cache.get();
+        ChunkCache local = CACHE.get();
+
+        if (local.owner.get() != this) {
+            local.owner = new java.lang.ref.WeakReference<>(this);
+            local.rasters = null;
+            local.column = null;
+        }
 
         if (local.x == x && local.z == z && local.column != null) {
             return local.column;
@@ -1135,6 +1186,45 @@ public final class DeltaWorld {
     }
 
     /**
+     * The shared plans for a seed (made the first time; dropped by the garbage collector once
+     * no world of that seed is left).
+     *
+     * Args:
+     *     seed
+     *         World seed.
+     *     settings
+     *         Mod settings (for the mouth cache).
+     *
+     * Returns:
+     *     The plans.
+     *
+     * Side effects:
+     *     May read the mouth cache file; forgets plans of seeds no longer in use.
+     *
+     * Raises:
+     *     None
+     */
+    private static Plans plansFor(
+            long seed,
+            Settings settings
+    ) {
+        synchronized (PLANS) {
+            PLANS.values().removeIf(reference -> reference.get() == null);
+
+            java.lang.ref.WeakReference<Plans> reference = PLANS.get(seed);
+            Plans plans = reference == null ? null : reference.get();
+
+            if (plans == null) {
+                plans = new Plans(seed, cacheFolder != null && settings.world().flag("world.mouth_cache")
+                        ? new MouthCache(cacheFolder, seed, settings.world()) : null);
+                PLANS.put(seed, new java.lang.ref.WeakReference<>(plans));
+            }
+
+            return plans;
+        }
+    }
+
+    /**
      * Where mouth caches are kept (set once by the mod; offline tools leave it unset).
      *
      * Args:
@@ -1196,7 +1286,13 @@ public final class DeltaWorld {
     ) {
         long key = ((long) Math.round(mouth.position().x()) << 32) ^ (Math.round(mouth.position().z()) & 0xffffffffL);
 
-        return plans.rasters.computeIfAbsent(key, ignored -> plan(mouth)).orElse(null);
+        DeltaRaster raster = plans.rasters.computeIfAbsent(key, ignored -> plan(mouth)).orElse(null);
+
+        if (raster != null) {
+            plans.touch(key, settings.world().integer("world.max_planned_deltas"));
+        }
+
+        return raster;
     }
 
     /**
@@ -1296,13 +1392,16 @@ public final class DeltaWorld {
         private final MouthCache disk;
         private final Map<Long, List<RiverMouth>> regions = new ConcurrentHashMap<>();
         private final Map<Long, java.util.Optional<DeltaRaster>> rasters = new ConcurrentHashMap<>();
-        private final Map<DeltaRaster, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
+        private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
                 new ConcurrentHashMap<>();
         private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> mouthBiomes =
                 new ConcurrentHashMap<>();
         private final Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,
                 List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>>> trees =
                 new ConcurrentHashMap<>();
+
+        /** Planned deltas by mouth key, least recently used first (guarded by itself). */
+        private final java.util.LinkedHashMap<Long, Boolean> recent = new java.util.LinkedHashMap<>(16, 0.75f, true);
 
         Plans(
                 long seed,
@@ -1311,11 +1410,47 @@ public final class DeltaWorld {
             this.seed = seed;
             this.disk = disk;
         }
+
+        /**
+         * Mark a planned delta as just used and forget the least recently used ones beyond
+         * the limit (they are planned again if needed).
+         *
+         * Args:
+         *     key
+         *         Mouth key.
+         *     limit
+         *         How many planned deltas to keep.
+         *
+         * Returns:
+         *     None
+         *
+         * Side effects:
+         *     May drop planned deltas from memory.
+         *
+         * Raises:
+         *     None
+         */
+        void touch(
+                long key,
+                int limit
+        ) {
+            synchronized (recent) {
+                recent.put(key, Boolean.TRUE);
+
+                while (recent.size() > limit) {
+                    Long eldest = recent.keySet().iterator().next();
+
+                    recent.remove(eldest);
+                    rasters.remove(eldest);
+                }
+            }
+        }
     }
 
     /** Per-thread cache of the last chunk and column asked for. */
     private static final class ChunkCache {
 
+        private java.lang.ref.WeakReference<DeltaWorld> owner = new java.lang.ref.WeakReference<>(null);
         private int chunkX;
         private int chunkZ;
         private List<DeltaRaster> rasters;
@@ -1332,6 +1467,10 @@ public final class DeltaWorld {
         private final DensityFunction continents;
         private final DensityFunction finalDensity;
         private final DeltaSettings world;
+        private final double xzScale;
+        private final int scanTop;
+        private final int scanBottom;
+        private final int scanStep;
 
         RealTerrain(
                 NormalNoise rivers,
@@ -1343,8 +1482,13 @@ public final class DeltaWorld {
             this.rivers = rivers;
             this.riverScale = riverScale;
             this.continents = continents;
-            this.finalDensity = finalDensity;
+            this.finalDensity = world.flag("world.ground_scan_column_cache")
+                    ? ColumnCache.wrapAll(finalDensity) : finalDensity;
             this.world = world;
+            this.xzScale = world.num("world.rivers_xz_scale");
+            this.scanTop = world.integer("world.ground_scan_top");
+            this.scanBottom = world.integer("world.ground_scan_bottom");
+            this.scanStep = world.integer("world.ground_scan_step");
         }
 
         @Override
@@ -1352,9 +1496,7 @@ public final class DeltaWorld {
                 double x,
                 double z
         ) {
-            double scale = world.num("world.rivers_xz_scale");
-
-            return rivers.getValue(x * scale, 0, z * scale) * riverScale;
+            return rivers.getValue(x * xzScale, 0, z * xzScale) * riverScale;
         }
 
         @Override
@@ -1397,9 +1539,11 @@ public final class DeltaWorld {
                 int x,
                 int z
         ) {
-            int top = world.integer("world.ground_scan_top");
-            int bottom = world.integer("world.ground_scan_bottom");
-            int coarse = world.integer("world.ground_scan_step");
+            int top = scanTop;
+            int bottom = scanBottom;
+            int coarse = scanStep;
+
+            ColumnCache.startScan();
 
             for (int y = top; y > bottom; y -= coarse) {
                 if (finalDensity.compute(new DensityFunction.SinglePointContext(x, y, z)) > 0) {

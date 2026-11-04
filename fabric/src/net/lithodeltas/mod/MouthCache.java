@@ -78,7 +78,8 @@ public final class MouthCache {
     }
 
     /**
-     * The cached mouths of a region.
+     * The cached mouths of a region, handed over once (the caller keeps them, so the cache
+     * does not hold a second copy).
      *
      * Args:
      *     key
@@ -96,7 +97,7 @@ public final class MouthCache {
     public List<RiverMouth> get(
             long key
     ) {
-        return stored.get(key);
+        return stored.remove(key);
     }
 
     /**

@@ -141,7 +141,7 @@ public final class MouthFinder {
                 double z = minZ + row * step;
 
                 river[row * columns + column] = sampler.river(x, z);
-                land[row * columns + column] = sampler.continents(x, z);
+                land[row * columns + column] = Double.NaN;
             }
         }
 
@@ -163,8 +163,12 @@ public final class MouthFinder {
                     continue;
                 }
 
-                double average = (land[corner] + land[corner + 1] + land[corner + columns]
-                        + land[corner + columns + 1]) / 4;
+                // Continents are only needed where a river crosses (most of the area has none),
+                // so they are computed on demand.
+                double average = (landAt(land, corner, columns, minX, minZ, step)
+                        + landAt(land, corner + 1, columns, minX, minZ, step)
+                        + landAt(land, corner + columns, columns, minX, minZ, step)
+                        + landAt(land, corner + columns + 1, columns, minX, minZ, step)) / 4;
                 cell[row * cellColumns + column] = (byte) (average > coast ? 2 : 1);
             }
         }
@@ -184,6 +188,47 @@ public final class MouthFinder {
         }
 
         return candidates;
+    }
+
+    /**
+     * The continents value at a grid corner, computed the first time it is needed.
+     *
+     * Args:
+     *     land
+     *         Grid of continents values (NaN = not computed yet).
+     *     corner
+     *         Grid index.
+     *     columns
+     *         Grid points per row.
+     *     minX
+     *         Grid west edge.
+     *     minZ
+     *         Grid north edge.
+     *     step
+     *         Grid spacing in blocks.
+     *
+     * Returns:
+     *     The value.
+     *
+     * Side effects:
+     *     Stores the value in the grid.
+     *
+     * Raises:
+     *     None
+     */
+    private double landAt(
+            double[] land,
+            int corner,
+            int columns,
+            int minX,
+            int minZ,
+            int step
+    ) {
+        if (Double.isNaN(land[corner])) {
+            land[corner] = sampler.continents(minX + (corner % columns) * step, minZ + (corner / columns) * step);
+        }
+
+        return land[corner];
     }
 
     /**
