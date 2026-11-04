@@ -364,7 +364,7 @@ public final class DeltaPainter {
             return;
         }
 
-        if (vegetation == TerrainMap.VEG_TREE) {
+        if (vegetation == TerrainMap.VEG_TREE && settings.flag("paint.own_trees")) {
             int height = settings.integer("paint.tree_height_min")
                     + (int) (hash(x, z, 5) * (settings.integer("paint.tree_height_max") - settings.integer("paint.tree_height_min") + 1));
             int radius = settings.integer("paint.tree_crown_radius");
