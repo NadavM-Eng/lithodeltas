@@ -95,7 +95,8 @@ public final class DeltaPainter {
         int highY = settings.integer("paint.biome_max_y") >> 2;
 
         chunk.fillBiomesFromNoise((quartX, quartY, quartZ, climate) -> {
-            Holder<Biome> current = chunk.getNoiseBiome(quartX, quartY, quartZ);
+            int section = chunk.getSectionIndex(quartY << 2);
+            Holder<Biome> current = chunk.getSection(section).getNoiseBiome(quartX & 3, quartY & 3, quartZ & 3);
 
             if (quartY < lowY || quartY > highY) {
                 return current;

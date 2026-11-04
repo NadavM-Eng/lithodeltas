@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "lithodeltas",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "name": "Lithosphere's River & Deltas Addon",
   "description": "Natural river deltas at Lithosphere's river mouths, built into the terrain itself.",
   "environment": "*",
