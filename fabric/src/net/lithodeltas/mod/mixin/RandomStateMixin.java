@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.lithodeltas.mod.DeltaWorld;
@@ -32,6 +33,30 @@ public abstract class RandomStateMixin {
     @Final
     @Mutable
     private Climate.Sampler sampler;
+
+    /**
+     * Before a RandomState is built from noise settings, widen Lithosphere's rivers in them.
+     *
+     * Args:
+     *     settings
+     *         The noise settings.
+     *
+     * Returns:
+     *     The settings to build from.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    @ModifyVariable(method = "create(Lnet/minecraft/world/level/levelgen/NoiseGeneratorSettings;Lnet/minecraft/core/HolderGetter;J)Lnet/minecraft/world/level/levelgen/RandomState;",
+            at = @At("HEAD"), argsOnly = true)
+    private static NoiseGeneratorSettings lithodeltas$widenRivers(
+            NoiseGeneratorSettings settings
+    ) {
+        return DeltaWorld.widenSettings(settings, LithoDeltasMod.settings());
+    }
 
     /**
      * After the RandomState is built, swap in the delta-aware router and climate sampler.

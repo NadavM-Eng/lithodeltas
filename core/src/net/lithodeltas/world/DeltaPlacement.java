@@ -372,7 +372,10 @@ public final class DeltaPlacement {
             weight[index] = (float) Math.max(weight[index], cell[6]);
         }
 
+        fillGaps(source, top, kind, surface, weight, width, depth);
         smoothTops(top, source, width, depth);
+        keepWaterLevels(top, source, kind);
+        addShores(source, top, kind, surface, vegetation, width, depth);
         fadeRing(source, top, kind, weight, width, depth, fade);
 
         Vec2 upstream = frame.toWorld(0, -settings.num("placement.biome_sample_upstream"));
@@ -380,6 +383,203 @@ public final class DeltaPlacement {
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
                 landContinents, upstream);
+    }
+
+    /**
+     * Fill single-block gaps the bent frame leaves between mapped lab cells (they showed up
+     * in game as straight dashed lines of the beach biome's sand). A cell with at least
+     * placement.gap_neighbours delta neighbours (of 8) joins the delta and copies the most
+     * common neighbour's values.
+     *
+     * Args:
+     *     source
+     *         Delta cells (gaps are added).
+     *     top
+     *         Heights.
+     *     kind
+     *         Land/water kinds.
+     *     surface
+     *         Lab surfaces.
+     *     weight
+     *         Weights.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes all arrays for filled gaps.
+     *
+     * Raises:
+     *     None
+     */
+    private void fillGaps(
+            boolean[] source,
+            float[] top,
+            byte[] kind,
+            byte[] surface,
+            float[] weight,
+            int width,
+            int depth
+    ) {
+        int needed = settings.integer("placement.gap_neighbours");
+
+        for (int pass = 0; pass < settings.integer("placement.gap_passes"); pass++) {
+            boolean[] before = source.clone();
+
+            for (int row = 1; row < depth - 1; row++) {
+                for (int column = 1; column < width - 1; column++) {
+                    int index = row * width + column;
+
+                    if (before[index]) {
+                        continue;
+                    }
+
+                    int count = 0;
+                    int land = 0;
+                    float sum = 0;
+                    float strongest = 0;
+                    int example = -1;
+
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int other = index + dz * width + dx;
+
+                            if (other == index || !before[other]) {
+                                continue;
+                            }
+
+                            count++;
+                            sum += top[other];
+                            strongest = Math.max(strongest, weight[other]);
+                            land += kind[other] == 0 ? 1 : 0;
+
+                            if (example < 0 || (kind[other] == 0) == (land * 2 > count)) {
+                                example = other;
+                            }
+                        }
+                    }
+
+                    if (count < needed) {
+                        continue;
+                    }
+
+                    source[index] = true;
+                    top[index] = sum / count;
+                    kind[index] = kind[example];
+                    surface[index] = surface[example];
+                    weight[index] = strongest;
+                }
+            }
+        }
+    }
+
+    /**
+     * After smoothing, keep land at or above the water surface and water below it, so shores
+     * are not drowned and channels do not dry up.
+     *
+     * Args:
+     *     top
+     *         Heights.
+     *     source
+     *         Delta cells.
+     *     kind
+     *         Land/water kinds.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes top.
+     *
+     * Raises:
+     *     None
+     */
+    private void keepWaterLevels(
+            float[] top,
+            boolean[] source,
+            byte[] kind
+    ) {
+        float waterTop = settings.integer("placement.water_top_y");
+
+        for (int index = 0; index < top.length; index++) {
+            if (!source[index]) {
+                continue;
+            }
+
+            top[index] = kind[index] == 0 ? Math.max(top[index], waterTop) : Math.min(top[index], waterTop - 1);
+        }
+    }
+
+    /**
+     * Lithosphere-style sandy shores on the delta's sea edge: delta land within
+     * placement.shore_width blocks of the sea becomes sand, rising from the water in steps of
+     * one block every placement.shore_step blocks; the sea floor within
+     * placement.shore_underwater blocks of land is sand too.
+     *
+     * Args:
+     *     source
+     *         Delta cells.
+     *     top
+     *         Heights.
+     *     kind
+     *         Land/water kinds.
+     *     surface
+     *         Lab surfaces (shore cells become SAND).
+     *     vegetation
+     *         Lab plants (cleared on the sand).
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes top, surface and vegetation.
+     *
+     * Raises:
+     *     None
+     */
+    private void addShores(
+            boolean[] source,
+            float[] top,
+            byte[] kind,
+            byte[] surface,
+            byte[] vegetation,
+            int width,
+            int depth
+    ) {
+        boolean[] sea = new boolean[top.length];
+        boolean[] land = new boolean[top.length];
+
+        for (int index = 0; index < top.length; index++) {
+            sea[index] = source[index] && kind[index] == 2;
+            land[index] = source[index] && kind[index] == 0;
+        }
+
+        float[] toSea = net.lithodeltas.delta.DistanceField.compute(sea, width, depth);
+        float[] toLand = net.lithodeltas.delta.DistanceField.compute(land, width, depth);
+        double shoreWidth = settings.num("placement.shore_width");
+        double step = settings.num("placement.shore_step");
+        double underwater = settings.num("placement.shore_underwater");
+        float waterTop = settings.integer("placement.water_top_y");
+
+        for (int index = 0; index < top.length; index++) {
+            if (land[index] && toSea[index] <= shoreWidth) {
+                surface[index] = TerrainMap.SAND;
+                vegetation[index] = TerrainMap.VEG_NONE;
+                top[index] = (float) Math.min(top[index], waterTop + Math.floor((toSea[index] - 1) / step));
+            }
+
+            if (sea[index] && toLand[index] <= underwater) {
+                surface[index] = TerrainMap.SAND;
+            }
+        }
     }
 
     /**
@@ -449,9 +649,10 @@ public final class DeltaPlacement {
      *
      * Each ring cell takes the nearest delta cell's height and a weight that falls smoothly
      * to 0 over fade blocks (times the delta cell's own weight). Next to inland water the
-     * ring is held at water level at most, so banks slope down to the water instead of
-     * being dug out into a pool. Next to the sea the ring keeps sloping down
-     * (placement.sea_fade_slope blocks per block) toward the real sea floor.
+     * ring rises from the water surface placement.bank_fade_rise blocks per block, so the
+     * sides of the channel slope up gradually into the real banks. Next to the sea the ring keeps sloping down
+     * (placement.sea_fade_slope blocks per block, plus placement.sea_floor_noise blocks of
+     * uneven noise) toward the real sea floor.
      *
      * Args:
      *     source
@@ -517,6 +718,13 @@ public final class DeltaPlacement {
 
         float bank = settings.integer("placement.water_top_y");
         float seaSlope = (float) settings.num("placement.sea_fade_slope");
+        float bankRise = (float) settings.num("placement.bank_fade_rise");
+        double noiseScale = settings.num("placement.sea_floor_noise_scale");
+        double noiseAmount = settings.num("placement.sea_floor_noise");
+        net.lithodeltas.delta.ValueNoise floorNoise =
+                new net.lithodeltas.delta.ValueNoise(settings.integer("placement.sea_floor_noise_seed"));
+        int offsetX = 0;
+        int offsetZ = 0;
 
         for (int index = 0; index < size; index++) {
             if (source[index] || nearest[index] < 0 || distance[index] >= fade) {
@@ -529,9 +737,10 @@ public final class DeltaPlacement {
             weight[index] = (float) (t * t * (3 - 2 * t) * weight[from]);
             kind[index] = kind[from];
             if (kind[from] == 1) {
-                top[index] = Math.max(top[from], bank);
+                top[index] = bank + distance[index] * bankRise;
             } else if (kind[from] == 2) {
-                top[index] = top[from] - distance[index] * seaSlope;
+                double roughness = floorNoise.fbm2(index % width + offsetX, index / width + offsetZ, noiseScale, 2);
+                top[index] = (float) (top[from] - distance[index] * seaSlope + roughness * noiseAmount);
             } else {
                 top[index] = top[from];
             }

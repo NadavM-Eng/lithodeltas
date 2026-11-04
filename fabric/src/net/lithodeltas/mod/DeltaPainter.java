@@ -419,8 +419,10 @@ public final class DeltaPainter {
         }
 
         if (surface == TerrainMap.MARSH) {
-            return patch(x, z, "paint.marsh_patch_scale") < settings.num("paint.marsh_mud_share")
-                    ? block("paint.marsh_mud") : block("paint.grass");
+            double mix = settings.num("paint.marsh_patchiness");
+            double value = patch(x, z, "paint.marsh_patch_scale") * (1 - mix) + hash(x, z, 11) * mix;
+
+            return pick("paint.marsh_tops", value);
         }
 
         if (surface == TerrainMap.SAND) {
@@ -674,6 +676,34 @@ public final class DeltaPainter {
         if (level.getBlockState(pos).isAir()) {
             level.setBlock(pos, state, 2);
         }
+    }
+
+    /**
+     * Pick one block from a | separated list by a value in 0..1.
+     *
+     * Args:
+     *     key
+     *         Setting with the list.
+     *     value
+     *         Value in 0..1 (0 = first block).
+     *
+     * Returns:
+     *     The block.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private BlockState pick(
+            String key,
+            double value
+    ) {
+        String[] options = settings.text(key).split("\\|");
+        int choice = (int) (Math.max(0, Math.min(0.999999, value)) * options.length);
+
+        return parse(options[choice].trim());
     }
 
     /**

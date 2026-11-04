@@ -121,7 +121,6 @@ public final class DeltaWorld {
             return null;
         }
 
-        router = widenRivers(router, settings.world());
         DeltaWorld world = new DeltaWorld(settings, seed, rivers, router);
         WORLDS.put(state, world);
         NoiseRouter wrapped = new NoiseRouter(
@@ -188,6 +187,58 @@ public final class DeltaWorld {
     }
 
     /**
+     * Noise settings with Lithosphere's rivers widened, used before Minecraft (and density
+     * function compilers such as C2ME's) build the terrain from them. Widening the already
+     * built router did nothing in game (2026-11-03): the compiled functions hide the noise.
+     *
+     * Args:
+     *     original
+     *         The noise settings a RandomState is created from.
+     *     settings
+     *         The mod settings, or null.
+     *
+     * Returns:
+     *     The settings to use (the same object when nothing changes).
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public static NoiseGeneratorSettings widenSettings(
+            NoiseGeneratorSettings original,
+            Settings settings
+    ) {
+        boolean wanted = settings != null
+                && settings.world().flag("world.enabled")
+                && original.seaLevel() == settings.world().integer("world.sea_level");
+
+        if (!wanted) {
+            return original;
+        }
+
+        NoiseRouter widened = widenRivers(original.noiseRouter(), settings.world());
+
+        if (widened == original.noiseRouter()) {
+            return original;
+        }
+
+        return new NoiseGeneratorSettings(
+                original.noiseSettings(),
+                original.defaultBlock(),
+                original.defaultFluid(),
+                widened,
+                original.surfaceRule(),
+                original.spawnTarget(),
+                original.seaLevel(),
+                original.disableMobGeneration(),
+                original.aquifersEnabled(),
+                original.oreVeinsEnabled(),
+                original.useLegacyRandomSource());
+    }
+
+    /**
      * Make Lithosphere's rivers wider: every use of the rivers noise in the terrain is divided
      * by rivers.size_multiplier, so the band around zero where rivers are carved (and their
      * valleys) becomes that many times wider. The river paths stay the same.
@@ -230,22 +281,7 @@ public final class DeltaWorld {
                     net.minecraft.world.level.levelgen.DensityFunctions.constant(1 / multiplier), function);
         };
 
-        return new NoiseRouter(
-                router.barrierNoise(),
-                router.fluidLevelFloodednessNoise(),
-                router.fluidLevelSpreadNoise(),
-                router.lavaNoise(),
-                router.temperature(),
-                router.vegetation(),
-                router.continents(),
-                router.erosion(),
-                router.depth(),
-                router.ridges(),
-                router.preliminarySurfaceLevel().mapAll(visitor),
-                router.finalDensity().mapAll(visitor),
-                router.veinToggle(),
-                router.veinRidged(),
-                router.veinGap());
+        return router.mapAll(visitor);
     }
 
     /**
