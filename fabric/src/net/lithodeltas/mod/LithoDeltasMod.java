@@ -83,9 +83,12 @@ public final class LithoDeltasMod implements ModInitializer {
 
         try {
             Files.createDirectories(folder);
-            DeltaSettings lab = DeltaSettings.load(defaultFile(folder, "delta-lab.properties"));
-            DeltaSettings world = DeltaSettings.load(defaultFile(folder, "world.properties"));
+            DeltaSettings lab = withDefaults(DeltaSettings.load(defaultFile(folder, "delta-lab.properties")),
+                    "delta-lab.properties");
+            DeltaSettings world = withDefaults(DeltaSettings.load(defaultFile(folder, "world.properties")),
+                    "world.properties");
             settings = new DeltaWorld.Settings(lab, world);
+            DeltaWorld.useCacheFolder(folder.resolve("cache"));
         } catch (IOException failure) {
             throw new IllegalStateException("lithodeltas: cannot load settings", failure);
         }
@@ -132,5 +135,38 @@ public final class LithoDeltasMod implements ModInitializer {
         }
 
         return file;
+    }
+
+    /**
+     * Fill settings missing from the user's file (added in a newer version) with the bundled
+     * defaults; the user's values win where both exist.
+     *
+     * Args:
+     *     user
+     *         Settings read from the config folder.
+     *     name
+     *         Bundled default file name.
+     *
+     * Returns:
+     *     The complete settings.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     IOException
+     *         If the bundled default is missing or unreadable.
+     */
+    private static DeltaSettings withDefaults(
+            DeltaSettings user,
+            String name
+    ) throws IOException {
+        try (InputStream in = LithoDeltasMod.class.getResourceAsStream("/lithodeltas/defaults/" + name)) {
+            if (in == null) {
+                throw new IOException("missing bundled default " + name);
+            }
+
+            return DeltaSettings.load(in).withOverrides(user.asMap());
+        }
     }
 }

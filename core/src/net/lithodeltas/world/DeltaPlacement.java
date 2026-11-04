@@ -398,11 +398,12 @@ public final class DeltaPlacement {
         };
         fadeRing(source, top, kind, surface, weight, carveOnly, realTop, blend, field, boxX, boxZ, width, depth, fade);
 
-        Vec2 upstream = biomeSamplePoint(frame, mouth);
+        List<Vec2> biomeSamples = biomeSamplePoints(frame, mouth);
+        Vec2 upstream = biomeSamples.get(0);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
-                carveOnly, realTop, blend, valley, landContinents, upstream);
+                carveOnly, realTop, blend, valley, landContinents, biomeSamples);
     }
 
     /**
@@ -694,8 +695,36 @@ public final class DeltaPlacement {
     }
 
     /**
-     * Where the delta's land biome is read: on the river bank (beside the river, not in it,
-     * which has the river biome), on the side whose land is higher.
+     * Where a mouth's delta will read its land biome, without planning the whole delta
+     * (the same points place() uses).
+     *
+     * Args:
+     *     mouth
+     *         The real mouth, with the river's center line.
+     *
+     * Returns:
+     *     The sample points, best first.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public List<Vec2> biomeSamples(
+            RiverMouth mouth
+    ) {
+        RiverFrame frame = new RiverFrame(smooth(mouth.centerLine()));
+
+        return biomeSamplePoints(frame, mouth);
+    }
+
+    /**
+     * Where the delta's land biome may be read, best first: on the river banks (beside the
+     * river, not in it, which has the river biome), the higher bank first, starting
+     * biome_sample_upstream blocks upstream; at each distance the bank offsets in
+     * biome_sample_banks are tried in order, then the next step upstream. The caller
+     * takes the first point whose biome is real land (not beach, ocean or river).
      *
      * Args:
      *     frame
@@ -704,7 +733,7 @@ public final class DeltaPlacement {
      *         The real mouth (for the river width).
      *
      * Returns:
-     *     The sample point.
+     *     The sample points.
      *
      * Side effects:
      *     None
@@ -712,18 +741,30 @@ public final class DeltaPlacement {
      * Raises:
      *     None
      */
-    private Vec2 biomeSamplePoint(
+    private List<Vec2> biomeSamplePoints(
             RiverFrame frame,
             RiverMouth mouth
     ) {
-        double along = -settings.num("placement.biome_sample_upstream");
-        double across = mouth.width() / 2 + settings.num("placement.biome_sample_bank");
-        Vec2 left = frame.toWorld(across, along);
-        Vec2 right = frame.toWorld(-across, along);
-        int leftHeight = sampler.groundHeight((int) Math.floor(left.x()), (int) Math.floor(left.z()));
-        int rightHeight = sampler.groundHeight((int) Math.floor(right.x()), (int) Math.floor(right.z()));
+        double first = settings.num("placement.biome_sample_upstream");
+        double last = settings.num("placement.biome_sample_upstream_max");
+        double step = settings.num("placement.biome_sample_upstream_step");
+        String[] banks = settings.text("placement.biome_sample_banks").split(",");
+        List<Vec2> points = new ArrayList<>();
 
-        return leftHeight >= rightHeight ? left : right;
+        for (double along = first; along <= last; along += step) {
+            for (String bank : banks) {
+                double across = mouth.width() / 2 + Double.parseDouble(bank.trim());
+                Vec2 left = frame.toWorld(across, -along);
+                Vec2 right = frame.toWorld(-across, -along);
+                int leftHeight = sampler.groundHeight((int) Math.floor(left.x()), (int) Math.floor(left.z()));
+                int rightHeight = sampler.groundHeight((int) Math.floor(right.x()), (int) Math.floor(right.z()));
+
+                points.add(leftHeight >= rightHeight ? left : right);
+                points.add(leftHeight >= rightHeight ? right : left);
+            }
+        }
+
+        return points;
     }
 
     /**

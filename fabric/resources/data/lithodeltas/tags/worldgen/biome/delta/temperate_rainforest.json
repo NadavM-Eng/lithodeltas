@@ -1,0 +1,29 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "still_life:temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:sparse_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:coastal_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_coastal_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_rainforest_wetlands",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_rainforest_highlands",
+      "required": false
+    }
+  ]
+}

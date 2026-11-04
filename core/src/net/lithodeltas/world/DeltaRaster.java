@@ -1,5 +1,7 @@
 package net.lithodeltas.world;
 
+import java.util.List;
+
 import net.lithodeltas.delta.Vec2;
 
 /**
@@ -57,7 +59,7 @@ public record DeltaRaster(
         float[] blend,
         float[] valley,
         double landContinents,
-        Vec2 biomeSample
+        List<Vec2> biomeSamples
 ) {
 
     /**

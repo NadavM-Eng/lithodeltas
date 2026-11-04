@@ -10,6 +10,7 @@ VERSION=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' fabric/resources/fabric.mod.js
 rm -rf build/fabric && mkdir -p build/fabric/classes/lithodeltas/defaults dist
 "$JAVAC" --release 25 -encoding UTF-8 -cp "$(cat fabric/classpath.txt)" -d build/fabric/classes $(find core/src fabric/src -name "*.java")
 cp fabric/resources/*.json build/fabric/classes/
+cp -r fabric/resources/data build/fabric/classes/
 cp config/delta-lab.properties build/fabric/classes/lithodeltas/defaults/delta-lab.properties
 cp config/mouths.properties build/fabric/classes/lithodeltas/defaults/world.properties
 "$JAR" cf "dist/lithodeltas-$VERSION.jar" -C build/fabric/classes .

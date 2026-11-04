@@ -1,0 +1,57 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "still_life:temperate_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_mixed_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_temperate_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:birch_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:mixed_wood_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:mixed_wood_plains",
+      "required": false
+    },
+    {
+      "id": "still_life:warm_temperate_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:warm_temperate_clearings",
+      "required": false
+    },
+    {
+      "id": "still_life:humid_subtropical_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:pine_woods",
+      "required": false
+    },
+    {
+      "id": "still_life:pinelands",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:coniferous_woodlands",
+      "required": false
+    }
+  ]
+}

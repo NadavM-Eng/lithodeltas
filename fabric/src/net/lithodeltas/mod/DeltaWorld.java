@@ -57,6 +57,7 @@ public final class DeltaWorld {
 
     private static final Column NONE = new Column(0, 0, false, false, 0, 0, 0, 0);
     private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
+    private static volatile java.nio.file.Path cacheFolder;
     private static final ThreadLocal<DeltaRiverInput.Slot> PENDING_SLOT = new ThreadLocal<>();
     private static final ThreadLocal<ValleyField> PLANNING = new ThreadLocal<>();
     private static final Map<RandomState, DeltaWorld> WORLDS =
@@ -576,13 +577,61 @@ public final class DeltaWorld {
             net.minecraft.world.level.biome.BiomeSource source,
             Climate.Sampler sampler
     ) {
-        return plans.biomes.computeIfAbsent(raster, ignored -> {
-            int x = (int) Math.floor(raster.biomeSample().x());
-            int z = (int) Math.floor(raster.biomeSample().z());
-            int y = settings.world().integer("paint.biome_sample_y");
+        return plans.biomes.computeIfAbsent(raster, ignored -> firstLandBiome(raster.biomeSamples(), source, sampler));
+    }
 
-            return source.getNoiseBiome(x >> 2, y >> 2, z >> 2, sampler);
-        });
+    /**
+     * The biome at the first sample point that is real land (not in paint.biome_skip_tag),
+     * or at the first point if none is.
+     *
+     * Args:
+     *     points
+     *         Sample points, best first.
+     *     source
+     *         The world's biome source.
+     *     sampler
+     *         Climate sampler.
+     *
+     * Returns:
+     *     The biome holder.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> firstLandBiome(
+            List<net.lithodeltas.delta.Vec2> points,
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler sampler
+    ) {
+        int y = settings.world().integer("paint.biome_sample_y");
+        net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> skip = net.minecraft.tags.TagKey.create(
+                Registries.BIOME, Identifier.parse(settings.world().text("paint.biome_skip_tag")));
+        net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> first = null;
+
+        for (net.lithodeltas.delta.Vec2 point : points) {
+            int x = (int) Math.floor(point.x());
+            int z = (int) Math.floor(point.z());
+            net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome =
+                    source.getNoiseBiome(x >> 2, y >> 2, z >> 2, sampler);
+
+            if (first == null) {
+                first = biome;
+            }
+
+            if (!biome.is(skip)) {
+                return biome;
+            }
+        }
+
+        if (settings.world().flag("world.debug_log")) {
+            System.out.println("[lithodeltas] no land biome beside the river near " + points.get(0) + "; using "
+                    + first.unwrapKey().map(Object::toString).orElse("?"));
+        }
+
+        return first;
     }
 
     /**
@@ -709,7 +758,9 @@ public final class DeltaWorld {
             NoiseRouter router
     ) {
         this.settings = settings;
-        this.plans = PLANS.computeIfAbsent(seed, key -> new Plans(seed));
+        this.plans = PLANS.computeIfAbsent(seed, key -> new Plans(seed,
+                cacheFolder != null && settings.world().flag("world.mouth_cache")
+                        ? new MouthCache(cacheFolder, seed, settings.world()) : null));
         double riverScale = 1 / settings.world().num("rivers.size_multiplier");
         this.sampler = new RealTerrain(rivers, riverScale, router.continents(), router.finalDensity(), settings.world());
         this.painter = new DeltaPainter(this, settings.world());
@@ -916,7 +967,21 @@ public final class DeltaWorld {
     ) {
         long key = ((long) regionX << 32) ^ (regionZ & 0xffffffffL);
 
-        return plans.regions.computeIfAbsent(key, ignored -> scanRegion(regionX, regionZ));
+        return plans.regions.computeIfAbsent(key, ignored -> {
+            List<RiverMouth> cached = plans.disk == null ? null : plans.disk.get(key);
+
+            if (cached != null) {
+                return cached;
+            }
+
+            List<RiverMouth> found = scanRegion(regionX, regionZ);
+
+            if (plans.disk != null) {
+                plans.disk.put(regionX, regionZ, found);
+            }
+
+            return found;
+        });
     }
 
     /**
@@ -945,8 +1010,13 @@ public final class DeltaWorld {
         int margin = settings.world().integer("world.scan_margin");
         int minX = regionX * size;
         int minZ = regionZ * size;
-        MouthFinder finder = new MouthFinder(sampler, settings.world());
         List<RiverMouth> inside = new ArrayList<>();
+
+        if (!mayHaveCoast(minX - margin, minZ - margin, minX + size + margin, minZ + size + margin)) {
+            return inside;
+        }
+
+        MouthFinder finder = new MouthFinder(sampler, settings.world());
 
         for (RiverMouth mouth : finder.find(minX - margin, minZ - margin, minX + size + margin, minZ + size + margin)) {
             boolean ours = mouth.position().x() >= minX && mouth.position().x() < minX + size
@@ -958,6 +1028,151 @@ public final class DeltaWorld {
         }
 
         return inside;
+    }
+
+    /**
+     * Quick check whether the coast can cross an area at all (continents sampled on a coarse
+     * grid), so areas far inland or far out at sea are not scanned for mouths.
+     *
+     * Args:
+     *     minX
+     *         West edge.
+     *     minZ
+     *         North edge.
+     *     maxX
+     *         East edge.
+     *     maxZ
+     *         South edge.
+     *
+     * Returns:
+     *     False only when every sample is clearly on one side of the coast.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private boolean mayHaveCoast(
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ
+    ) {
+        int step = settings.world().integer("mouths.prefilter_step");
+        double band = settings.world().num("mouths.prefilter_band");
+        double coast = settings.world().num("mouths.coast_threshold");
+        boolean below = false;
+        boolean above = false;
+
+        for (int x = minX; x <= maxX; x += step) {
+            for (int z = minZ; z <= maxZ; z += step) {
+                double value = sampler.continents(x, z);
+
+                below |= value < coast + band;
+                above |= value > coast - band;
+
+                if (below && above) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The land biome a mouth's delta inherits, found without planning the delta.
+     *
+     * Args:
+     *     mouth
+     *         The mouth.
+     *     source
+     *         The world's biome source.
+     *     climate
+     *         Climate sampler.
+     *
+     * Returns:
+     *     The biome holder.
+     *
+     * Side effects:
+     *     Caches the result.
+     *
+     * Raises:
+     *     None
+     */
+    public net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> deltaBiome(
+            RiverMouth mouth,
+            net.minecraft.world.level.biome.BiomeSource source,
+            Climate.Sampler climate
+    ) {
+        long key = ((long) Math.round(mouth.position().x()) << 32) ^ (Math.round(mouth.position().z()) & 0xffffffffL);
+
+        return plans.mouthBiomes.computeIfAbsent(key, ignored ->
+                firstLandBiome(new DeltaPlacement(settings.world(), sampler).biomeSamples(mouth), source, climate));
+    }
+
+    /**
+     * Whether a mouth really gets a delta (its planning succeeds).
+     *
+     * Args:
+     *     mouth
+     *         The mouth.
+     *
+     * Returns:
+     *     True if the delta is planned.
+     *
+     * Side effects:
+     *     Plans the delta the first time (cached).
+     *
+     * Raises:
+     *     None
+     */
+    public boolean hasDelta(
+            RiverMouth mouth
+    ) {
+        return rasterFor(mouth) != null;
+    }
+
+    /**
+     * Where mouth caches are kept (set once by the mod; offline tools leave it unset).
+     *
+     * Args:
+     *     folder
+     *         The cache folder.
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Later worlds read and write mouth caches there.
+     *
+     * Raises:
+     *     None
+     */
+    public static void useCacheFolder(
+            java.nio.file.Path folder
+    ) {
+        cacheFolder = folder;
+    }
+
+    /**
+     * The world's settings.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The settings.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public Settings settings() {
+        return settings;
     }
 
     /**
@@ -1078,18 +1293,23 @@ public final class DeltaWorld {
     private static final class Plans {
 
         private final long seed;
+        private final MouthCache disk;
         private final Map<Long, List<RiverMouth>> regions = new ConcurrentHashMap<>();
         private final Map<Long, java.util.Optional<DeltaRaster>> rasters = new ConcurrentHashMap<>();
         private final Map<DeltaRaster, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes =
+                new ConcurrentHashMap<>();
+        private final Map<Long, net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> mouthBiomes =
                 new ConcurrentHashMap<>();
         private final Map<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>,
                 List<net.minecraft.world.level.levelgen.feature.ConfiguredFeature<?, ?>>> trees =
                 new ConcurrentHashMap<>();
 
         Plans(
-                long seed
+                long seed,
+                MouthCache disk
         ) {
             this.seed = seed;
+            this.disk = disk;
         }
     }
 

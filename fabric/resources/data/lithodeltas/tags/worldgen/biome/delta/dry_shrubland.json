@@ -1,0 +1,41 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "still_life:xeric_shrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:painted_xeric_shrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:yucca_scrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:dry_warm_shrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:warm_shrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:shrub_steppe",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_steppe",
+      "required": false
+    },
+    {
+      "id": "still_life:dry_cold_steppe",
+      "required": false
+    },
+    {
+      "id": "still_life:mixed_forest_steppe",
+      "required": false
+    }
+  ]
+}
