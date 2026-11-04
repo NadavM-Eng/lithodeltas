@@ -1,4 +1,41 @@
 {
   "replace": false,
-  "values": []
+  "values": [
+    {
+      "id": "still_life:mediterranean_steppe",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_mediterranean_steppe",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_shrubland",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_marsh",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_swamp",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_wooded_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:barren_mediterranean_highlands",
+      "required": false
+    }
+  ]
 }

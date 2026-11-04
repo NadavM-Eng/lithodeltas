@@ -4,6 +4,46 @@
     {
       "id": "minecraft:desert",
       "required": false
+    },
+    {
+      "id": "still_life:arid_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:painted_arid_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:blooming_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:semiarid_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_semiarid_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_semi_desert",
+      "required": false
+    },
+    {
+      "id": "still_life:desert_wetlands",
+      "required": false
+    },
+    {
+      "id": "still_life:salt_lake",
+      "required": false
+    },
+    {
+      "id": "still_life:painted_basin",
+      "required": false
     }
   ]
 }

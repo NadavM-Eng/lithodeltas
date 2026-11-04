@@ -11,11 +11,15 @@ import net.lithodeltas.delta.DeltaSettings;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Mod entry point: loads the settings and registers the delta density type.
  */
 public final class LithoDeltasMod implements ModInitializer {
+
+    private static final Logger LOG = LoggerFactory.getLogger("lithodeltas");
 
     private static volatile DeltaWorld.Settings settings;
 
@@ -138,10 +142,48 @@ public final class LithoDeltasMod implements ModInitializer {
             throw new IllegalStateException("lithodeltas: cannot load settings", failure);
         }
 
+        logOptionalBiomeMods();
+
         Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.parse("lithodeltas:delta"),
                 DeltaDensity.CODEC.codec());
         Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.parse("lithodeltas:river_input"),
                 DeltaRiverInput.CODEC.codec());
+    }
+
+    /**
+     * Write one log line per optional biome mod (compat.optional_biome_mods): whether it is
+     * installed. Its biomes are optional entries in the delta group tags, so a missing mod is
+     * skipped and only the vanilla biomes in those groups are used. Nothing is shown in game.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     Writes to the game log.
+     *
+     * Raises:
+     *     None
+     */
+    private static void logOptionalBiomeMods() {
+        String list = settings.world().text("compat.optional_biome_mods");
+
+        for (String part : list.split(",")) {
+            String modId = part.trim();
+
+            if (modId.isEmpty()) {
+                continue;
+            }
+
+            if (FabricLoader.getInstance().isModLoaded(modId)) {
+                LOG.info("lithodeltas: {} is installed; its biomes are used in the delta groups.", modId);
+            } else {
+                LOG.info("lithodeltas: {} is not installed; its biomes are skipped, delta groups use vanilla biomes.",
+                        modId);
+            }
+        }
     }
 
     /**

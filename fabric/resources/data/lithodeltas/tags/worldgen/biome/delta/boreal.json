@@ -12,6 +12,58 @@
     {
       "id": "minecraft:old_growth_spruce_taiga",
       "required": false
+    },
+    {
+      "id": "still_life:aspen_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_parkland",
+      "required": false
+    },
+    {
+      "id": "still_life:evergreen_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_taiga_clearings",
+      "required": false
+    },
+    {
+      "id": "still_life:larch_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:spruce_fir_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:taiga_shield",
+      "required": false
+    },
+    {
+      "id": "still_life:taiga_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:boreal_fields",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_boreal_fields",
+      "required": false
+    },
+    {
+      "id": "still_life:scorched_taiga",
+      "required": false
     }
   ]
 }

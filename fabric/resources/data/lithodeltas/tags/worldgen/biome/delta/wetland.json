@@ -8,6 +8,34 @@
     {
       "id": "minecraft:mangrove_swamp",
       "required": false
+    },
+    {
+      "id": "still_life:temperate_marsh",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_swamp",
+      "required": false
+    },
+    {
+      "id": "still_life:fen",
+      "required": false
+    },
+    {
+      "id": "still_life:bog",
+      "required": false
+    },
+    {
+      "id": "still_life:mire",
+      "required": false
+    },
+    {
+      "id": "still_life:muskeg",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_swamp",
+      "required": false
     }
   ]
 }

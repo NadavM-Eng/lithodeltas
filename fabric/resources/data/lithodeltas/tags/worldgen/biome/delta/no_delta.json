@@ -1,4 +1,9 @@
 {
   "replace": false,
-  "values": []
+  "values": [
+    {
+      "id": "still_life:glacial_basin",
+      "required": false
+    }
+  ]
 }

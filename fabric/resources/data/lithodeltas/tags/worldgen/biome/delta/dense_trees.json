@@ -24,6 +24,162 @@
     {
       "id": "minecraft:old_growth_spruce_taiga",
       "required": false
+    },
+    {
+      "id": "still_life:temperate_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_mixed_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_temperate_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:birch_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:mixed_wood_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:mixed_wood_plains",
+      "required": false
+    },
+    {
+      "id": "still_life:warm_temperate_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:warm_temperate_clearings",
+      "required": false
+    },
+    {
+      "id": "still_life:humid_subtropical_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:pine_woods",
+      "required": false
+    },
+    {
+      "id": "still_life:pinelands",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:coniferous_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:sparse_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:coastal_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_coastal_temperate_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_rainforest_wetlands",
+      "required": false
+    },
+    {
+      "id": "still_life:temperate_rainforest_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:aspen_parkland",
+      "required": false
+    },
+    {
+      "id": "still_life:evergreen_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:cold_taiga_clearings",
+      "required": false
+    },
+    {
+      "id": "still_life:larch_woodlands",
+      "required": false
+    },
+    {
+      "id": "still_life:spruce_fir_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:taiga_shield",
+      "required": false
+    },
+    {
+      "id": "still_life:taiga_highlands",
+      "required": false
+    },
+    {
+      "id": "still_life:boreal_fields",
+      "required": false
+    },
+    {
+      "id": "still_life:wooded_boreal_fields",
+      "required": false
+    },
+    {
+      "id": "still_life:scorched_taiga",
+      "required": false
+    },
+    {
+      "id": "still_life:tropical_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_tropical_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:monsoon_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:tropical_broadleaf_forest",
+      "required": false
+    },
+    {
+      "id": "still_life:tropical_deciduous_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:old_growth_tropical_deciduous_rainforest",
+      "required": false
+    },
+    {
+      "id": "still_life:mediterranean_forest",
+      "required": false
     }
   ]
 }
