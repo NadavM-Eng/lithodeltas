@@ -1,0 +1,2036 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta Lab</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --panel: #ffffff;
+    --ink: #24302f;
+    --muted: #6b7774;
+    --line: #ddd6c8;
+    --accent: #2f7fd8;
+    --good: #2e8b57;
+    --bad: #c0392b;
+    --gold: #d4a017;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  header .group { display: flex; gap: 6px; align-items: center; }
+  header .status { margin-left: auto; color: var(--muted); }
+
+  button, select, input[type=number], input[type=text], textarea {
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    padding: 4px 8px;
+  }
+
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.on { background: #e6f0fb; border-color: var(--accent); }
+  input[type=number] { width: 90px; }
+
+  .layout { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 54px); }
+
+  aside {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    padding: 10px 14px 40px;
+    overflow-y: auto;
+    max-height: calc(100vh - 54px);
+    position: sticky;
+    top: 54px;
+  }
+
+  aside h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .slider { margin: 6px 0 10px; }
+  .slider .top { display: flex; justify-content: space-between; }
+  .slider .top span.changed { color: var(--accent); font-weight: 600; }
+  .slider input { width: 100%; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+
+  .golden-list { list-style: none; padding: 0; margin: 0; }
+  .golden-list li { padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .golden-list li:hover { background: #f1ede4; }
+  .golden-list .verdict-golden { color: var(--gold); font-weight: 700; }
+  .golden-list .verdict-rejected { color: var(--bad); font-weight: 700; }
+
+  main { padding: 14px; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .card:hover { border-color: var(--accent); }
+  .card canvas { width: 100%; aspect-ratio: 1 / 1; display: block; background: #cfe3ea; }
+  .card .info { padding: 6px 8px; display: flex; justify-content: space-between; gap: 6px; }
+  .card .seed { font-weight: 700; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; color: #fff; }
+  .badge.pass { background: var(--good); }
+  .badge.fail { background: var(--bad); }
+  .card .sub { padding: 0 8px 8px; color: var(--muted); font-size: 12px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 1px solid rgba(0,0,0,.15); }
+
+  .detail {
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 28, 30, .55);
+    display: none;
+    z-index: 20;
+  }
+
+  .detail.open { display: block; }
+
+  .detail .box {
+    position: absolute;
+    inset: 18px;
+    background: var(--panel);
+    border-radius: 12px;
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    overflow: hidden;
+  }
+
+  .detail .view { position: relative; overflow: auto; background: #cfe3ea; }
+  .detail .view canvas { display: block; cursor: crosshair; }
+  .detail .side { border-left: 1px solid var(--line); padding: 12px 14px; overflow-y: auto; }
+  .detail .side h3 { margin: 0 0 6px; }
+  .detail table { border-collapse: collapse; width: 100%; }
+  .detail td { padding: 2px 4px; border-bottom: 1px solid #f0ece3; }
+  .detail td:first-child { color: var(--muted); }
+  .failures { color: var(--bad); }
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: rgba(25, 32, 34, .9);
+    color: #fff;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: pre;
+    display: none;
+    z-index: 30;
+  }
+
+  .toolbar { position: sticky; top: 0; left: 0; display: flex; gap: 6px; padding: 8px; background: rgba(255,255,255,.85); z-index: 2; flex-wrap: wrap; }
+  #section { width: 100%; height: 190px; border: 1px solid var(--line); border-radius: 8px; background: #fbfaf6; }
+  #reference { width: 100%; border-radius: 8px; border: 1px solid var(--line); margin-top: 6px; }
+  textarea { width: 100%; height: 54px; resize: vertical; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Delta Lab</h1>
+
+  <div class="group">
+    <label>Base seed <input type="number" id="baseSeed" value="1"></label>
+    <button id="prevPage" title="Previous 16 seeds">◀ 16</button>
+    <button id="nextPage" title="Next 16 seeds">16 ▶</button>
+    <button id="randomPage" title="Random seeds">Random</button>
+    <label>Seeds per page
+      <select id="gridSize">
+        <option>16</option>
+        <option selected>20</option>
+        <option>25</option>
+        <option>30</option>
+        <option>40</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="group">
+    <label>View
+      <select id="viewMode">
+        <option value="natural">Natural</option>
+        <option value="roles">Colored overview</option>
+        <option value="height">Height &amp; depth</option>
+        <option value="channels">Channel widths</option>
+      </select>
+    </label>
+    <button id="toggleForks" class="on">Forks</button>
+    <button id="toggleVeg" class="on">Vegetation</button>
+    <button id="toggleGrid">50-block grid</button>
+  </div>
+
+  <div class="status" id="status">Loading…</div>
+</header>
+
+<div class="layout">
+  <aside>
+    <h2>Preset</h2>
+    <div class="row">
+      <select id="presetSelect" style="flex:1"></select>
+    </div>
+    <div class="row">
+      <button id="savePreset">Save as preset…</button>
+      <button id="resetAll">Reset to config</button>
+    </div>
+    <div class="hint" id="saveHint"></div>
+
+    <div id="sliders"></div>
+
+    <h2>Golden &amp; rejected seeds</h2>
+    <div class="hint">Click one to open it with the sliders it was marked with.</div>
+    <ul class="golden-list" id="goldenList"></ul>
+  </aside>
+
+  <main>
+    <div class="legend" id="legend"></div>
+    <div class="grid" id="grid"></div>
+  </main>
+</div>
+
+<div class="detail" id="detail">
+  <div class="box">
+    <div class="view" id="detailView">
+      <div class="toolbar">
+        <button id="zoomOut">−</button>
+        <button id="zoomIn">+</button>
+        <button id="sectionMode">Cross-section</button>
+        <button id="closeDetail" class="primary">Close (Esc)</button>
+        <span class="hint" id="sectionHint"></span>
+      </div>
+      <canvas id="detailCanvas"></canvas>
+    </div>
+
+    <div class="side">
+      <h3 id="detailTitle">Seed</h3>
+      <div class="failures" id="detailFailures"></div>
+      <table id="detailMetrics"></table>
+      <div class="hint" id="detailNotes"></div>
+
+      <h3 style="margin-top:12px">Cross-section</h3>
+      <canvas id="section"></canvas>
+      <div class="hint" id="sectionInfo">Press “Cross-section”, then click two points on the map.</div>
+
+      <h3 style="margin-top:12px">Mark this seed</h3>
+      <textarea id="markNote" placeholder="What do you like or dislike about it?"></textarea>
+      <div class="row">
+        <button id="markGolden">★ Golden</button>
+        <button id="markRejected">✗ Rejected</button>
+      </div>
+      <div class="hint" id="markHint"></div>
+
+      <h3 style="margin-top:12px">Export to Minecraft</h3>
+      <div class="hint">Writes a data pack (structure tiles + functions). In game (cheats on): <code>/reload</code>, stand where the river mouth should be, run the command shown below. If the command is unknown, run <code>/datapack enable "file/lithodeltas_exports"</code> or rejoin the world. Use a copy of a world: placing replaces terrain.</div>
+      <div class="row">
+        <select id="exportWorld" style="flex:1"></select>
+      </div>
+      <div class="row">
+        <label>Sea to the
+          <select id="exportDirection">
+            <option value="south">south</option>
+            <option value="north">north</option>
+            <option value="east">east</option>
+            <option value="west">west</option>
+          </select>
+        </label>
+        <button id="exportButton" class="primary">Export</button>
+      </div>
+      <div class="hint" id="exportResult"></div>
+
+      <h3 style="margin-top:12px">Approved concept for comparison</h3>
+      <select id="referenceSelect" style="width:100%"></select>
+      <img id="reference" alt="">
+    </div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+"use strict";
+
+/* ===================================================================
+   Delta Lab viewer. The generator is Java; this page only draws.
+   Map codes must match TerrainMap.java.
+   =================================================================== */
+
+const SURFACE = { SEA: 0, CHANNEL: 1, POND: 2, SAND: 3, GRASS: 4, MARSH: 5 };
+const SURFACE_NAMES = ["sea", "channel", "marsh pond", "sand", "grass", "marsh"];
+const REGION = { MAINLAND: 0, DELTA: 1, BAR: 2 };
+const VEG = { NONE: 0, BUSH: 1, TREE: 2, REED: 3, FLOWER: 4, LILY: 5 };
+const SEA_LEVEL_Y = 63;
+const GRID_STEP = 50;
+
+const state = {
+  config: null,
+  sliderValues: {},
+  baseSeed: 1,
+  gridSize: 20,
+  view: "natural",
+  showForks: true,
+  showVeg: true,
+  showGrid: false,
+  token: 0,
+  results: new Map(),
+  detail: null,
+  zoom: 3,
+  sectionMode: false,
+  sectionPoints: [],
+};
+
+const $ = (id) => document.getElementById(id);
+
+
+/* ---------------- Colors ---------------- */
+
+/**
+ * Parse "#rrggbb" into [r, g, b].
+ *
+ * Args:
+ *     hex
+ *         Color text.
+ *
+ * Returns:
+ *     Array of three numbers 0-255.
+ */
+function rgb(
+  hex
+) {
+  const value = parseInt(hex.slice(1), 16);
+
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+/**
+ * Blend two colors.
+ *
+ * Args:
+ *     a
+ *         First color [r, g, b].
+ *     b
+ *         Second color [r, g, b].
+ *     t
+ *         0 gives a, 1 gives b.
+ *
+ * Returns:
+ *     Blended color.
+ */
+function mix(
+  a,
+  b,
+  t
+) {
+  const clamped = Math.max(0, Math.min(1, t));
+
+  return [
+    a[0] + (b[0] - a[0]) * clamped,
+    a[1] + (b[1] - a[1]) * clamped,
+    a[2] + (b[2] - a[2]) * clamped,
+  ];
+}
+
+const C = {
+  seaShallow: rgb("#93d3dc"), seaDeep: rgb("#2b6d91"),
+  chanShallow: rgb("#6fb7cc"), chanDeep: rgb("#2f7aa3"),
+  pond: rgb("#6aa7ae"),
+  sand1: rgb("#e2d4a0"), sand2: rgb("#e9ddb2"), sand3: rgb("#efe5c2"),
+  grassLow: rgb("#aeb75f"), grassHigh: rgb("#98a253"),
+  marsh: rgb("#7f9b4f"), marshDark: rgb("#6f8c44"),
+  bush: rgb("#66802f"), tree: rgb("#4b6726"), reed: rgb("#5f7d39"),
+  flower: rgb("#d9546e"), marshFlower: rgb("#5b8fe0"), lily: rgb("#3f7f2a"),
+  roleWater: rgb("#2f7fd8"), roleSea: rgb("#cfe8f3"), roleDry: rgb("#9b6a3c"),
+  roleMarsh: rgb("#4caf50"), roleBar: rgb("#c79a62"), roleMainland: rgb("#e3ddcc"), roleMainSand: rgb("#efe7cf"),
+  chLand: rgb("#efe9da"), chSea: rgb("#dbeaf0"),
+};
+
+const HEIGHT_COLORS = ["#c9e6a0", "#9fd27a", "#e3d17a", "#ddb466", "#d9a25a", "#c48a4c", "#a86b3a", "#8f5a33", "#7a4a2a"].map(rgb);
+const DEPTH_COLORS = ["#bfe6f5", "#8fd0ee", "#5fb3e0", "#3a8fcf", "#2a6fb0", "#2a6fb0", "#1d4f86", "#1d4f86", "#1d4f86", "#14365e"].map(rgb);
+const GEN_COLORS = ["#123f73", "#2f7fd8", "#1aa3a3", "#7fbf3f", "#999999"];
+
+/**
+ * Cheap repeatable per-block random number (for texture speckle).
+ *
+ * Args:
+ *     i
+ *         Cell index.
+ *
+ * Returns:
+ *     Number in [0, 1).
+ */
+function speckle(
+  i
+) {
+  let h = (i * 2654435761) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+
+  return (h & 1023) / 1024;
+}
+
+
+/* ---------------- Decoding ---------------- */
+
+/**
+ * Decode base64 into bytes.
+ *
+ * Args:
+ *     text
+ *         Base64 text.
+ *
+ * Returns:
+ *     Uint8Array.
+ */
+function bytes(
+  text
+) {
+  const binary = atob(text);
+  const out = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+
+  return out;
+}
+
+/**
+ * Turn the server JSON into typed arrays once.
+ *
+ * Args:
+ *     data
+ *         Parsed JSON from /api/generate.
+ *
+ * Returns:
+ *     The same object with map arrays decoded.
+ */
+function decode(
+  data
+) {
+  const map = data.map;
+  const rawHeight = bytes(map.height);
+  const height = new Int16Array(rawHeight.length);
+
+  for (let i = 0; i < rawHeight.length; i++) {
+    height[i] = rawHeight[i] - 64;
+  }
+
+  map.surface = bytes(map.surface);
+  map.height = height;
+  map.region = bytes(map.region);
+  map.veg = bytes(map.veg);
+
+  const kindById = {};
+
+  for (const channel of data.channels) {
+    kindById[channel.id] = channel;
+  }
+
+  data.channelById = kindById;
+
+  return data;
+}
+
+
+/* ---------------- Map rendering ---------------- */
+
+/**
+ * Color of one block for the chosen view.
+ *
+ * Args:
+ *     map
+ *         Decoded map.
+ *     i
+ *         Cell index.
+ *     col
+ *         Column.
+ *     row
+ *         Row.
+ *     view
+ *         View mode name.
+ *
+ * Returns:
+ *     [r, g, b].
+ */
+function blockColor(
+  map,
+  i,
+  col,
+  row,
+  view
+) {
+  const surface = map.surface[i];
+  const h = map.height[i];
+  const region = map.region[i];
+  const water = surface === SURFACE.SEA || surface === SURFACE.CHANNEL || surface === SURFACE.POND;
+
+  if (view === "roles") {
+    if (surface === SURFACE.SEA) return C.roleSea;
+    if (water) return C.roleWater;
+    if (region === REGION.BAR) return C.roleBar;
+    if (surface === SURFACE.MARSH) return C.roleMarsh;
+    if (region === REGION.DELTA) return C.roleDry;
+    return surface === SURFACE.SAND ? C.roleMainSand : C.roleMainland;
+  }
+
+  if (view === "height") {
+    if (water) return DEPTH_COLORS[Math.min(DEPTH_COLORS.length - 1, Math.max(0, -h - 1))];
+    return HEIGHT_COLORS[Math.min(HEIGHT_COLORS.length - 1, Math.max(0, h - 1))];
+  }
+
+  if (view === "channels") {
+    if (surface === SURFACE.SEA) return C.chSea;
+    if (surface === SURFACE.CHANNEL) return C.chLand;
+    return C.chLand;
+  }
+
+  let color;
+
+  if (surface === SURFACE.SEA) {
+    color = mix(C.seaShallow, C.seaDeep, (-h - 1) / 10);
+  } else if (surface === SURFACE.CHANNEL) {
+    color = mix(C.chanShallow, C.chanDeep, (-h - 1) / 4);
+  } else if (surface === SURFACE.POND) {
+    color = C.pond;
+  } else if (surface === SURFACE.SAND) {
+    color = h >= 3 ? C.sand3 : h === 2 ? C.sand2 : C.sand1;
+
+  } else if (surface === SURFACE.MARSH) {
+    color = speckle(i) < 0.35 ? C.marshDark : C.marsh;
+  } else {
+    color = mix(C.grassLow, C.grassHigh, (h - 1) / 8);
+    color = mix(color, [color[0] * 0.94, color[1] * 0.97, color[2] * 0.9], speckle(i));
+  }
+
+  if (!water) {
+    color = shade(map, col, row, color);
+  }
+
+  return color;
+}
+
+/**
+ * Hill shading: light from the top-left.
+ *
+ * Args:
+ *     map
+ *         Decoded map.
+ *     col
+ *         Column.
+ *     row
+ *         Row.
+ *     color
+ *         Base color.
+ *
+ * Returns:
+ *     Shaded color.
+ */
+function shade(
+  map,
+  col,
+  row,
+  color
+) {
+  const at = (c, r) => {
+    const cc = Math.max(0, Math.min(map.width - 1, c));
+    const rr = Math.max(0, Math.min(map.depth - 1, r));
+
+    return Math.max(0, map.height[rr * map.width + cc]);
+  };
+
+  const slope = (at(col - 1, row) - at(col + 1, row)) + (at(col, row - 1) - at(col, row + 1));
+  const factor = Math.max(0.78, Math.min(1.2, 1 + slope * 0.07));
+
+  return [color[0] * factor, color[1] * factor, color[2] * factor];
+}
+
+/**
+ * Draw the block map into an off-screen canvas at 1 pixel per block.
+ *
+ * Args:
+ *     data
+ *         Decoded result.
+ *     view
+ *         View mode.
+ *
+ * Returns:
+ *     The off-screen canvas.
+ */
+function renderBitmap(
+  data,
+  view
+) {
+  const map = data.map;
+  const canvas = document.createElement("canvas");
+  canvas.width = map.width;
+  canvas.height = map.depth;
+
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(map.width, map.depth);
+  const pixels = image.data;
+
+  for (let row = 0; row < map.depth; row++) {
+    for (let col = 0; col < map.width; col++) {
+      const i = row * map.width + col;
+      const color = blockColor(map, i, col, row, view);
+      const p = i * 4;
+
+      pixels[p] = color[0];
+      pixels[p + 1] = color[1];
+      pixels[p + 2] = color[2];
+      pixels[p + 3] = 255;
+    }
+  }
+
+  if (state.showVeg && view === "natural") {
+    paintVegetation(map, pixels);
+  }
+
+  ctx.putImageData(image, 0, 0);
+
+  return canvas;
+}
+
+/**
+ * Paint bushes, trees (3x3 crowns) and reeds onto the pixels.
+ *
+ * Args:
+ *     map
+ *         Decoded map.
+ *     pixels
+ *         RGBA pixel array to paint into.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function paintVegetation(
+  map,
+  pixels
+) {
+  const put = (col, row, color) => {
+    if (col < 0 || row < 0 || col >= map.width || row >= map.depth) return;
+    const p = (row * map.width + col) * 4;
+    pixels[p] = color[0];
+    pixels[p + 1] = color[1];
+    pixels[p + 2] = color[2];
+  };
+
+  for (let row = 0; row < map.depth; row++) {
+    for (let col = 0; col < map.width; col++) {
+      const kind = map.veg[row * map.width + col];
+
+      if (kind === VEG.BUSH) {
+        put(col, row, C.bush);
+      } else if (kind === VEG.REED) {
+        put(col, row, C.reed);
+      } else if (kind === VEG.FLOWER) {
+        put(col, row, map.surface[row * map.width + col] === SURFACE.MARSH ? C.marshFlower : C.flower);
+      } else if (kind === VEG.LILY) {
+        put(col, row, C.lily);
+      } else if (kind === VEG.TREE) {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            put(col + dc, row + dr, C.tree);
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Draw a result (bitmap + overlays) onto a visible canvas.
+ *
+ * Args:
+ *     canvas
+ *         Target canvas.
+ *     data
+ *         Decoded result.
+ *     scale
+ *         Screen pixels per block.
+ *     offsetX
+ *         Left margin in screen pixels.
+ *     offsetY
+ *         Top margin in screen pixels.
+ *     detailed
+ *         True for the large view (labels, finer overlays).
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawResult(
+  canvas,
+  data,
+  scale,
+  offsetX,
+  offsetY,
+  detailed
+) {
+  const ctx = canvas.getContext("2d");
+  const map = data.map;
+  const bitmap = renderBitmap(data, state.view);
+
+  ctx.imageSmoothingEnabled = !detailed;
+  ctx.drawImage(bitmap, offsetX, offsetY, map.width * scale, map.depth * scale);
+
+  const toScreen = (x, z) => [offsetX + (x - map.minX) * scale, offsetY + (z - map.minZ) * scale];
+
+  if (state.view === "channels") {
+    drawChannelLines(ctx, data, scale, toScreen, detailed);
+  }
+
+  if (state.showGrid) {
+    drawGrid(ctx, map, scale, toScreen, detailed);
+  }
+
+  drawApex(ctx, data, scale, toScreen);
+
+  if (state.showForks) {
+    drawForks(ctx, data, scale, toScreen, detailed);
+  }
+
+  if (detailed) {
+    drawScaleBar(ctx, scale, canvas.height);
+  }
+}
+
+/**
+ * Draw channel centerlines with their real width, colored by generation.
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     data
+ *         Decoded result.
+ *     scale
+ *         Pixels per block.
+ *     toScreen
+ *         Function (x, z) -> [sx, sy].
+ *     detailed
+ *         Whether to add width labels.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawChannelLines(
+  ctx,
+  data,
+  scale,
+  toScreen,
+  detailed
+) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  for (const channel of data.channels) {
+    const pts = channel.pts;
+    const color = channel.kind === "REJOIN" ? "#8e44ad" : channel.kind === "CREEK" ? "#7aa7c7" : GEN_COLORS[Math.min(channel.gen, GEN_COLORS.length - 1)];
+
+    for (let k = 4; k < pts.length; k += 4) {
+      const [ax, ay] = toScreen(pts[k - 4], pts[k - 3]);
+      const [bx, by] = toScreen(pts[k], pts[k + 1]);
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, pts[k + 2] * scale);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+
+    if (detailed && channel.kind !== "CREEK" && pts.length >= 8) {
+      const startIndex = channel.kind === "MAIN" ? channel.deltaStart * 4 : 0;
+      const endIndex = pts.length - 4;
+
+      label(ctx, toScreen(pts[startIndex], pts[startIndex + 1]), `w${pts[startIndex + 2].toFixed(0)} d${pts[startIndex + 3].toFixed(0)}`);
+      label(ctx, toScreen(pts[endIndex], pts[endIndex + 1]), `w${pts[endIndex + 2].toFixed(0)} d${pts[endIndex + 3].toFixed(0)}`);
+    }
+  }
+}
+
+/**
+ * Draw a small text label with a white halo.
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     point
+ *         [sx, sy] screen position.
+ *     text
+ *         Label text.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function label(
+  ctx,
+  point,
+  text
+) {
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(255,255,255,.9)";
+  ctx.fillStyle = "#1d2a2a";
+  ctx.strokeText(text, point[0] + 5, point[1] - 5);
+  ctx.fillText(text, point[0] + 5, point[1] - 5);
+}
+
+/**
+ * Draw a 50-block grid with coordinate labels.
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     map
+ *         Decoded map.
+ *     scale
+ *         Pixels per block.
+ *     toScreen
+ *         Function (x, z) -> [sx, sy].
+ *     detailed
+ *         Whether to add labels.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawGrid(
+  ctx,
+  map,
+  scale,
+  toScreen,
+  detailed
+) {
+  ctx.strokeStyle = "rgba(0,0,0,.18)";
+  ctx.lineWidth = 1;
+
+  const firstX = Math.ceil(map.minX / GRID_STEP) * GRID_STEP;
+  const firstZ = Math.ceil(map.minZ / GRID_STEP) * GRID_STEP;
+
+  for (let x = firstX; x <= map.minX + map.width; x += GRID_STEP) {
+    const [sx, top] = toScreen(x, map.minZ);
+    const [, bottom] = toScreen(x, map.minZ + map.depth);
+    ctx.beginPath();
+    ctx.moveTo(sx, top);
+    ctx.lineTo(sx, bottom);
+    ctx.stroke();
+    if (detailed) label(ctx, [sx - 4, top + 16], `x ${x}`);
+  }
+
+  for (let z = firstZ; z <= map.minZ + map.depth; z += GRID_STEP) {
+    const [left, sy] = toScreen(map.minX, z);
+    const [right] = toScreen(map.minX + map.width, z);
+    ctx.beginPath();
+    ctx.moveTo(left, sy);
+    ctx.lineTo(right, sy);
+    ctx.stroke();
+    if (detailed) label(ctx, [left, sy + 4], z === 0 ? "z 0 (coast)" : `z ${z}`);
+  }
+}
+
+/**
+ * Mark the apex (first split) with a red bar, like the user's sketches.
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     data
+ *         Decoded result.
+ *     scale
+ *         Pixels per block.
+ *     toScreen
+ *         Function (x, z) -> [sx, sy].
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawApex(
+  ctx,
+  data,
+  scale,
+  toScreen
+) {
+  const [sx, sy] = toScreen(data.apex[0], data.apex[1]);
+  const half = Math.max(6, 14 * scale);
+
+  ctx.strokeStyle = "#d62828";
+  ctx.lineWidth = Math.max(2, scale * 1.2);
+  ctx.beginPath();
+  ctx.moveTo(sx - half, sy);
+  ctx.lineTo(sx + half, sy);
+  ctx.stroke();
+}
+
+/**
+ * Draw fork markers: yellow for branches, purple for rejoins (creek forks are skipped).
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     data
+ *         Decoded result.
+ *     scale
+ *         Pixels per block.
+ *     toScreen
+ *         Function (x, z) -> [sx, sy].
+ *     detailed
+ *         Whether to draw larger markers.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawForks(
+  ctx,
+  data,
+  scale,
+  toScreen,
+  detailed
+) {
+  for (const [x, z, kind] of data.forks) {
+    if (kind === "CREEK") continue;
+
+    const [sx, sy] = toScreen(x, z);
+    const radius = detailed ? Math.max(4, 2.5 * scale) : 3.5;
+
+    ctx.fillStyle = kind === "REJOIN" ? "#9b59b6" : "#ffd23f";
+    ctx.strokeStyle = "#3a3200";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draw a 50-block scale bar in the corner.
+ *
+ * Args:
+ *     ctx
+ *         Canvas context.
+ *     scale
+ *         Pixels per block.
+ *     height
+ *         Canvas height.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawScaleBar(
+  ctx,
+  scale,
+  height
+) {
+  const length = GRID_STEP * scale;
+  const x = 16;
+  const y = height - 18;
+
+  ctx.fillStyle = "rgba(255,255,255,.85)";
+  ctx.fillRect(x - 6, y - 18, length + 12, 26);
+  ctx.fillStyle = "#1d2a2a";
+  ctx.fillRect(x, y, length, 4);
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText(`${GRID_STEP} blocks`, x, y - 5);
+}
+
+
+/* ---------------- Sliders ---------------- */
+
+/**
+ * Build the slider panel from the config.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function buildSliders() {
+  const container = $("sliders");
+  container.innerHTML = "";
+
+  let currentGroup = null;
+
+  for (const slider of state.config.sliders) {
+    if (slider.group !== currentGroup) {
+      currentGroup = slider.group;
+      const heading = document.createElement("h2");
+      heading.textContent = currentGroup;
+      container.appendChild(heading);
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "slider";
+
+    const top = document.createElement("div");
+    top.className = "top";
+
+    const name = document.createElement("span");
+    name.textContent = slider.label;
+    name.title = slider.key;
+
+    const value = document.createElement("span");
+    value.id = "val-" + slider.key;
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = slider.min;
+    input.max = slider.max;
+    input.step = slider.step;
+    input.value = state.sliderValues[slider.key];
+    input.id = "in-" + slider.key;
+
+    input.addEventListener("input", () => {
+      state.sliderValues[slider.key] = Number(input.value);
+      updateSliderLabel(slider);
+      scheduleRefresh();
+    });
+
+    top.append(name, value);
+    wrap.append(top, input);
+    container.appendChild(wrap);
+
+    updateSliderLabel(slider);
+  }
+}
+
+/**
+ * Refresh one slider's value text (highlighted when changed from the config).
+ *
+ * Args:
+ *     slider
+ *         Slider definition.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function updateSliderLabel(
+  slider
+) {
+  const value = state.sliderValues[slider.key];
+  const changed = value !== slider.value;
+  const element = $("val-" + slider.key);
+
+  element.textContent = changed ? `${value}  (was ${slider.value})` : String(value);
+  element.className = changed ? "changed" : "";
+}
+
+/**
+ * Slider values that differ from the config file.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Object of key -> value.
+ */
+function overrides() {
+  const result = {};
+
+  for (const slider of state.config.sliders) {
+    const value = state.sliderValues[slider.key];
+
+    if (value !== slider.value) {
+      result[slider.key] = value;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Overrides as a URL query string.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Text like "a=1&b=2" (may be empty).
+ */
+function overrideQuery() {
+  return new URLSearchParams(Object.entries(overrides()).map(([k, v]) => [k, String(v)])).toString();
+}
+
+let refreshTimer = null;
+
+/**
+ * Regenerate the grid shortly after the last slider move.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshGrid, 350);
+}
+
+
+/* ---------------- Grid ---------------- */
+
+/**
+ * Fetch one delta from the Java generator.
+ *
+ * Args:
+ *     seed
+ *         Seed number.
+ *     step
+ *         Send every n-th centerline point.
+ *
+ * Returns:
+ *     Promise of the decoded result.
+ */
+async function fetchDelta(
+  seed,
+  step
+) {
+  const query = overrideQuery();
+  const url = `/api/generate?seed=${seed}&step=${step}${query ? "&" + query : ""}`;
+  const response = await fetch(url);
+  const data = await response.json();
+
+  if (data.error) {
+    throw new Error(data.error);
+  }
+
+  return decode(data);
+}
+
+/**
+ * Regenerate all 16 cards.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function refreshGrid() {
+  state.token += 1;
+  const token = state.token;
+  const grid = $("grid");
+
+  grid.innerHTML = "";
+  state.results.clear();
+
+  let done = 0;
+  let passed = 0;
+  let totalMs = 0;
+
+  $("status").textContent = "Generating…";
+
+  for (let index = 0; index < state.gridSize; index++) {
+    const seed = state.baseSeed + index;
+    const card = makeCard(seed);
+    grid.appendChild(card);
+
+    fetchDelta(seed, 3)
+      .then((data) => {
+        if (token !== state.token) return;
+
+        state.results.set(seed, data);
+        fillCard(card, data);
+
+        done += 1;
+        totalMs += data.ms;
+        if (data.passed) passed += 1;
+
+        $("status").textContent = `${done}/${state.gridSize} generated · ${passed} pass all checks · avg ${Math.round(totalMs / done)} ms`;
+      })
+      .catch((error) => {
+        if (token !== state.token) return;
+        card.querySelector(".sub").textContent = "Error: " + error.message;
+      });
+  }
+}
+
+/**
+ * Create an empty card for a seed.
+ *
+ * Args:
+ *     seed
+ *         Seed number.
+ *
+ * Returns:
+ *     The card element.
+ */
+function makeCard(
+  seed
+) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<canvas width="500" height="500"></canvas>
+    <div class="info"><span class="seed">Seed ${seed}</span><span class="badge"></span></div>
+    <div class="sub">…</div>`;
+
+  card.addEventListener("click", () => openDetail(seed));
+
+  return card;
+}
+
+/**
+ * Draw a result into its card.
+ *
+ * Args:
+ *     card
+ *         Card element.
+ *     data
+ *         Decoded result.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function fillCard(
+  card,
+  data
+) {
+  const canvas = card.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const map = data.map;
+  const scale = Math.min(canvas.width / map.width, canvas.height / map.depth);
+  const offsetX = (canvas.width - map.width * scale) / 2;
+  const offsetY = (canvas.height - map.depth * scale) / 2;
+
+  ctx.fillStyle = "#2b6d91";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  drawResult(canvas, data, scale, offsetX, offsetY, false);
+
+  const badge = card.querySelector(".badge");
+  badge.textContent = data.passed ? "pass" : "fail";
+  badge.className = "badge " + (data.passed ? "pass" : "fail");
+  badge.title = data.failures.join("\n");
+
+  const m = data.metrics;
+  card.querySelector(".sub").textContent =
+    `${m.outlets} outlets · inland ${m.inland} · reach ${m.reach} · total ${m.total} · complexity ${m.complexity}`;
+}
+
+/**
+ * Show the color legend for the current view.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function updateLegend() {
+  const items = {
+    natural: [["#93d3dc", "shallow sea"], ["#2f7aa3", "channel"], ["#aeb75f", "grass"], ["#7f9b4f", "marsh"], ["#e2d4a0", "sand"], ["#4b6726", "tree"], ["#d9546e", "flower"], ["#3f7f2a", "lily pad"], ["#ffd23f", "fork"], ["#9b59b6", "rejoin"], ["#d62828", "first split"]],
+    roles: [["#2f7fd8", "water channels"], ["#9b6a3c", "dry delta ground"], ["#4caf50", "marsh"], ["#c79a62", "offshore island"], ["#e3ddcc", "original land"], ["#ffd23f", "fork"]],
+    height: [["#c9e6a0", "+1"], ["#9fd27a", "+2"], ["#e3d17a", "+3"], ["#d9a25a", "+5"], ["#7a4a2a", "+9"], ["#bfe6f5", "−1 deep"], ["#5fb3e0", "−3"], ["#2a6fb0", "−5"], ["#14365e", "−10"]],
+    channels: [["#123f73", "main"], ["#2f7fd8", "branch gen 1"], ["#1aa3a3", "gen 2"], ["#7fbf3f", "gen 3"], ["#8e44ad", "rejoin"], ["#7aa7c7", "creek"]],
+  }[state.view];
+
+  $("legend").innerHTML = items.map(([color, text]) => `<span><i style="background:${color}"></i>${text}</span>`).join("")
+    + `<span>· heights are blocks above sea level (y ${SEA_LEVEL_Y})</span>`;
+}
+
+
+/* ---------------- Detail view ---------------- */
+
+/**
+ * Open the large view of one seed.
+ *
+ * Args:
+ *     seed
+ *         Seed number.
+ *
+ * Returns:
+ *     Promise that resolves when drawn.
+ */
+async function openDetail(
+  seed
+) {
+  $("detail").classList.add("open");
+  $("detailTitle").textContent = `Seed ${seed} — generating…`;
+  state.sectionPoints = [];
+
+  const data = await fetchDelta(seed, 1);
+  state.detail = data;
+
+  drawDetail();
+  fillDetailSide(data);
+  drawSection();
+}
+
+/**
+ * Redraw the large canvas at the current zoom.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawDetail() {
+  const data = state.detail;
+  if (!data) return;
+
+  const canvas = $("detailCanvas");
+  canvas.width = data.map.width * state.zoom;
+  canvas.height = data.map.depth * state.zoom;
+
+  drawResult(canvas, data, state.zoom, 0, 0, true);
+  drawSectionLine(canvas.getContext("2d"));
+}
+
+/**
+ * Fill the side panel with measurements and failures.
+ *
+ * Args:
+ *     data
+ *         Decoded result.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function fillDetailSide(
+  data
+) {
+  const status = data.passed ? "passes all checks" : "FAILS checks";
+  $("detailTitle").textContent = `Seed ${data.seed} — ${status} (layout attempt ${data.attempt})`;
+  $("detailFailures").textContent = data.failures.join(" · ");
+
+  const labels = {
+    inland: "Inland start (blocks)", reach: "Reach into sea", total: "First split → front", front_width: "Front width",
+    complexity: "Complexity", outlets: "Sea outlets", branches: "Branches", rejoins: "Clean rejoins", creeks: "Marsh creeks",
+    highest_island: "Highest delta land (blocks above water)", delta_land_blocks: "Delta land area (blocks)",
+    marsh_percent: "Marsh share of delta land (%)", sharpest_bend: "Sharpest bend radius (blocks)", turning_per_100: "Turning per 100 blocks (°)", bar_blocks: "Offshore island area (blocks)", attempts: "Layout attempts",
+  };
+
+  $("detailMetrics").innerHTML = Object.entries(data.metrics)
+    .map(([key, value]) => `<tr><td>${labels[key] || key}</td><td>${value}</td></tr>`)
+    .join("") + `<tr><td>Generation time</td><td>${data.ms} ms</td></tr>`;
+
+  $("detailNotes").textContent = data.notes.length ? "Notes: " + data.notes.join(" · ") : "";
+  $("markHint").textContent = "";
+}
+
+/**
+ * Describe the block under the mouse.
+ *
+ * Args:
+ *     event
+ *         Mouse event on the detail canvas.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function hoverDetail(
+  event
+) {
+  const data = state.detail;
+  if (!data) return;
+
+  const rect = event.target.getBoundingClientRect();
+  const col = Math.floor((event.clientX - rect.left) / state.zoom);
+  const row = Math.floor((event.clientY - rect.top) / state.zoom);
+  const map = data.map;
+
+  if (col < 0 || row < 0 || col >= map.width || row >= map.depth) return;
+
+  const i = row * map.width + col;
+  const h = map.height[i];
+  const surface = map.surface[i];
+  const x = map.minX + col;
+  const z = map.minZ + row;
+  const water = surface <= SURFACE.POND;
+
+  let text = `x ${x}, z ${z}   ${SURFACE_NAMES[surface]}`;
+  text += water ? `\nwater depth ${-h} (bottom at y ${SEA_LEVEL_Y + h})` : `\nground y ${SEA_LEVEL_Y + h} (${h} above water)`;
+
+  const nearest = nearestChannelPoint(data, x + 0.5, z + 0.5);
+
+  if (nearest && nearest.distance < nearest.width / 2 + 1.5) {
+    text += `\n${nearest.kind.toLowerCase()} #${nearest.id} (gen ${nearest.gen}): width ${nearest.width.toFixed(1)}, depth ${nearest.depth.toFixed(1)}`;
+  }
+
+  const tip = $("tooltip");
+  tip.textContent = text;
+  tip.style.display = "block";
+  tip.style.left = event.clientX + 14 + "px";
+  tip.style.top = event.clientY + 14 + "px";
+}
+
+/**
+ * Find the closest channel centerline point.
+ *
+ * Args:
+ *     data
+ *         Decoded result.
+ *     x
+ *         Block x.
+ *     z
+ *         Block z.
+ *
+ * Returns:
+ *     Object with id, kind, gen, width, depth, distance (or null).
+ */
+function nearestChannelPoint(
+  data,
+  x,
+  z
+) {
+  let best = null;
+
+  for (const channel of data.channels) {
+    const pts = channel.pts;
+
+    for (let k = 0; k < pts.length; k += 4) {
+      const distance = Math.hypot(pts[k] - x, pts[k + 1] - z);
+
+      if (!best || distance < best.distance) {
+        best = { id: channel.id, kind: channel.kind, gen: channel.gen, width: pts[k + 2], depth: pts[k + 3], distance };
+      }
+    }
+  }
+
+  return best;
+}
+
+
+/* ---------------- Cross-section ---------------- */
+
+/**
+ * Handle a click on the detail canvas (cross-section points).
+ *
+ * Args:
+ *     event
+ *         Mouse event.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function clickDetail(
+  event
+) {
+  if (!state.sectionMode || !state.detail) return;
+
+  const rect = event.target.getBoundingClientRect();
+  const col = (event.clientX - rect.left) / state.zoom;
+  const row = (event.clientY - rect.top) / state.zoom;
+
+  if (state.sectionPoints.length >= 2) {
+    state.sectionPoints = [];
+  }
+
+  state.sectionPoints.push([col, row]);
+  $("sectionHint").textContent = state.sectionPoints.length === 1 ? "Click the second point" : "Click again to start a new line";
+
+  drawDetail();
+  drawSection();
+}
+
+/**
+ * Draw the cross-section line on the map.
+ *
+ * Args:
+ *     ctx
+ *         Detail canvas context.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawSectionLine(
+  ctx
+) {
+  const points = state.sectionPoints;
+  if (points.length === 0) return;
+
+  ctx.strokeStyle = "#e63946";
+  ctx.fillStyle = "#e63946";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(points[0][0] * state.zoom, points[0][1] * state.zoom);
+
+  for (const [col, row] of points) {
+    ctx.lineTo(col * state.zoom, row * state.zoom);
+  }
+
+  ctx.stroke();
+
+  points.forEach(([col, row], n) => {
+    ctx.beginPath();
+    ctx.arc(col * state.zoom, row * state.zoom, 5, 0, Math.PI * 2);
+    ctx.fill();
+    label(ctx, [col * state.zoom, row * state.zoom], n === 0 ? "A" : "B");
+  });
+}
+
+/**
+ * Draw the side view (ground, water level, depth) along the A–B line.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function drawSection() {
+  const canvas = $("section");
+  const ratio = window.devicePixelRatio || 1;
+  const cssWidth = canvas.clientWidth || 330;
+  const cssHeight = canvas.clientHeight || 190;
+
+  canvas.width = Math.round(cssWidth * ratio);
+  canvas.height = Math.round(cssHeight * ratio);
+
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+  const data = state.detail;
+  const points = state.sectionPoints;
+
+  if (!data || points.length < 2) {
+    return;
+  }
+
+  const map = data.map;
+  const [a, b] = points;
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const samples = Math.max(2, Math.ceil(length));
+  const profile = [];
+
+  for (let s = 0; s <= samples; s++) {
+    const col = Math.floor(a[0] + (b[0] - a[0]) * s / samples);
+    const row = Math.floor(a[1] + (b[1] - a[1]) * s / samples);
+    const i = Math.max(0, Math.min(map.width * map.depth - 1, row * map.width + col));
+
+    profile.push({ h: map.height[i], water: map.surface[i] <= SURFACE.POND, surface: map.surface[i] });
+  }
+
+  const top = 10;
+  const bottom = -15;
+  const pad = 40;
+  const w = cssWidth - pad - 10;
+  const h = cssHeight - 40;
+  const sx = (s) => pad + s / samples * w;
+  const sy = (value) => 10 + (top - value) / (top - bottom) * h;
+  const step = w / samples;
+
+  for (let s = 0; s <= samples; s++) {
+    const cell = profile[s];
+    const x = sx(s) - step / 2;
+
+    if (cell.water) {
+      ctx.fillStyle = cell.surface === SURFACE.SEA ? "#9fd3e3" : "#5aa8d6";
+      ctx.fillRect(x, sy(0), step + 0.5, sy(cell.h) - sy(0));
+    }
+
+    ctx.fillStyle = cell.water ? "#b49a6c" : cell.surface === SURFACE.SAND ? "#e2d4a0" : cell.surface === SURFACE.MARSH ? "#7f9b4f" : "#9aa552";
+    ctx.fillRect(x, sy(cell.h), step + 0.5, sy(bottom) - sy(cell.h));
+  }
+
+  ctx.strokeStyle = "#1d4f86";
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(pad, sy(0));
+  ctx.lineTo(pad + w, sy(0));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#24302f";
+  ctx.font = "11px system-ui, sans-serif";
+
+  for (let value = top; value >= bottom; value -= 5) {
+    ctx.fillText(`y ${SEA_LEVEL_Y + value}`, 2, sy(value) + 4);
+  }
+
+  ctx.fillText(`A → B: ${Math.round(length)} blocks (vertical scale exaggerated)`, pad, cssHeight - 8);
+
+  const spans = waterSpans(profile);
+  $("sectionInfo").textContent = spans.length
+    ? "Water crossings A→B: " + spans.map((span) => `${span.width} wide / ${span.depth} deep`).join(" · ")
+    : "No channel water on this line.";
+}
+
+/**
+ * Find channel/pond crossings along a profile.
+ *
+ * Args:
+ *     profile
+ *         Samples with h, water, surface.
+ *
+ * Returns:
+ *     List of {width, depth}.
+ */
+function waterSpans(
+  profile
+) {
+  const spans = [];
+  let current = null;
+
+  for (const cell of profile) {
+    const channelWater = cell.water && cell.surface !== SURFACE.SEA;
+
+    if (channelWater) {
+      current = current || { width: 0, depth: 0 };
+      current.width += 1;
+      current.depth = Math.max(current.depth, -cell.h);
+    } else if (current) {
+      spans.push(current);
+      current = null;
+    }
+  }
+
+  if (current) spans.push(current);
+
+  return spans;
+}
+
+
+/* ---------------- Golden seeds ---------------- */
+
+/**
+ * Mark the open seed as golden or rejected.
+ *
+ * Args:
+ *     verdict
+ *         "golden" or "rejected".
+ *
+ * Returns:
+ *     Promise.
+ */
+async function markSeed(
+  verdict
+) {
+  if (!state.detail) return;
+
+  const body = new URLSearchParams({
+    seed: String(state.detail.seed),
+    verdict,
+    note: $("markNote").value,
+    overrides: overrideQuery(),
+  });
+
+  const response = await fetch("/api/golden", { method: "POST", body });
+  const result = await response.json();
+
+  $("markHint").textContent = result.ok ? `Saved as ${verdict} in golden-seeds/GOLDEN_SEEDS.md` : "Could not save: " + result.error;
+  $("markNote").value = "";
+
+  loadGolden();
+}
+
+/**
+ * Load the golden/rejected list.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Promise.
+ */
+async function loadGolden() {
+  const list = await (await fetch("/api/golden")).json();
+  const container = $("goldenList");
+
+  container.innerHTML = "";
+
+  for (const mark of list.slice().reverse()) {
+    const item = document.createElement("li");
+    const symbol = mark.verdict === "golden" ? "★" : "✗";
+    const extra = Object.keys(mark.overrides || {}).length ? " · custom sliders" : "";
+
+    item.innerHTML = `<span class="verdict-${mark.verdict}">${symbol} ${mark.seed}</span> ${escapeHtml(mark.note || "")}<span class="hint">${extra}</span>`;
+    item.title = `${mark.date} · config ${mark.config_version}`;
+    item.addEventListener("click", () => openMark(mark));
+
+    container.appendChild(item);
+  }
+}
+
+/**
+ * Apply a mark's slider values and open its seed.
+ *
+ * Args:
+ *     mark
+ *         Stored mark.
+ *
+ * Returns:
+ *     Nothing.
+ */
+function openMark(
+  mark
+) {
+  for (const slider of state.config.sliders) {
+    const stored = mark.overrides ? mark.overrides[slider.key] : undefined;
+    state.sliderValues[slider.key] = stored !== undefined ? Number(stored) : slider.value;
+  }
+
+  buildSliders();
+  state.baseSeed = mark.seed;
+  $("baseSeed").value = mark.seed;
+  refreshGrid();
+  openDetail(mark.seed);
+}
+
+/**
+ * Escape text for HTML.
+ *
+ * Args:
+ *     text
+ *         Raw text.
+ *
+ * Returns:
+ *     Safe text.
+ */
+function escapeHtml(
+  text
+) {
+  return text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+}
+
+
+/* ---------------- Minecraft export ---------------- */
+
+/**
+ * Fill the world dropdown from the saves folder.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Promise.
+ */
+async function loadWorlds() {
+  const worlds = await (await fetch("/api/worlds")).json();
+  const select = $("exportWorld");
+  let remembered = "";
+
+  try {
+    remembered = localStorage.getItem("lithodeltas.exportWorld") || "";
+  } catch (error) {
+    remembered = "";
+  }
+
+  select.innerHTML = `<option value="">— only to the project's exports/ folder —</option>`
+    + worlds.map((name) => `<option value="${escapeHtml(name)}">World: ${escapeHtml(name)}</option>`).join("");
+
+  if (worlds.includes(remembered)) {
+    select.value = remembered;
+  }
+}
+
+/**
+ * Export the open seed to Minecraft.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Promise.
+ */
+async function exportDelta() {
+  if (!state.detail) return;
+
+  const world = $("exportWorld").value;
+
+  try {
+    localStorage.setItem("lithodeltas.exportWorld", world);
+  } catch (error) {
+    // Remembering the world is only a convenience.
+  }
+
+  $("exportResult").textContent = "Exporting… (this can take a few seconds)";
+
+  const body = new URLSearchParams({
+    seed: String(state.detail.seed),
+    overrides: overrideQuery(),
+    direction: $("exportDirection").value,
+    world,
+  });
+
+  const result = await (await fetch("/api/export", { method: "POST", body })).json();
+
+  if (result.error) {
+    $("exportResult").textContent = "Export failed: " + result.error;
+    return;
+  }
+
+  const where = result.copiedTo ? `Copied into the world: ${result.copiedTo}` : `Saved in ${result.exportFolder} (copy it into a world's datapacks folder)`;
+
+  $("exportResult").innerHTML = `Exported <b>${escapeHtml(result.name)}</b>: ${escapeHtml(result.size)}, ${result.tiles} tiles.<br>`
+    + `${escapeHtml(where)}<br>`
+    + `In game: <code>/reload</code> (or <code>/datapack enable "file/lithodeltas_exports"</code> the first time), then <code id="exportCommand">${escapeHtml(result.command)}</code> `
+    + `<button id="copyCommand">Copy</button>`;
+
+  $("copyCommand").addEventListener("click", () => {
+    navigator.clipboard.writeText(result.command).catch(() => {});
+    $("copyCommand").textContent = "Copied";
+  });
+}
+
+
+/* ---------------- Presets ---------------- */
+
+/**
+ * Fill the preset dropdown.
+ *
+ * Args:
+ *     selected
+ *         Preset name to select afterwards ("" = config defaults).
+ *
+ * Returns:
+ *     Promise.
+ */
+async function loadPresets(
+  selected
+) {
+  const names = await (await fetch("/api/presets")).json();
+  const select = $("presetSelect");
+
+  select.innerHTML = `<option value="">— config defaults —</option>`
+    + names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+
+  select.value = selected || "";
+}
+
+/**
+ * Apply a preset's values to the sliders and regenerate.
+ *
+ * Args:
+ *     name
+ *         Preset name ("" = config defaults).
+ *
+ * Returns:
+ *     Promise.
+ */
+async function applyPreset(
+  name
+) {
+  let values = {};
+
+  if (name) {
+    values = await (await fetch("/api/preset?name=" + encodeURIComponent(name))).json();
+  }
+
+  for (const slider of state.config.sliders) {
+    const stored = values[slider.key];
+    state.sliderValues[slider.key] = stored !== undefined ? Number(stored) : slider.value;
+  }
+
+  $("saveHint").textContent = name ? `Preset "${name}" applied` : "Config defaults applied";
+  buildSliders();
+  refreshGrid();
+}
+
+
+/* ---------------- Wiring ---------------- */
+
+/**
+ * Load config, build the UI and draw the first grid.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Promise.
+ */
+async function init() {
+  state.config = await (await fetch("/api/config")).json();
+
+  for (const slider of state.config.sliders) {
+    state.sliderValues[slider.key] = slider.value;
+  }
+
+  buildSliders();
+  updateLegend();
+  wireControls();
+  loadGolden();
+  loadPresets("");
+  loadWorlds();
+  loadApproved();
+  refreshGrid();
+}
+
+/**
+ * Fill the approved-concept dropdown.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Promise.
+ */
+async function loadApproved() {
+  const names = await (await fetch("/api/approved")).json();
+  const select = $("referenceSelect");
+
+  select.innerHTML = names.map((name) => `<option>${escapeHtml(name)}</option>`).join("");
+
+  const preferred = names.find((name) => name.startsWith("01_") && name.includes("colored")) || names[0];
+
+  if (preferred) {
+    select.value = preferred;
+    $("reference").src = "/files/approved/" + encodeURIComponent(preferred);
+  }
+
+  select.addEventListener("change", () => {
+    $("reference").src = "/files/approved/" + encodeURIComponent(select.value);
+  });
+}
+
+/**
+ * Connect buttons and inputs.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function wireControls() {
+  const setBase = (seed) => {
+    state.baseSeed = seed;
+    $("baseSeed").value = seed;
+    refreshGrid();
+  };
+
+  $("baseSeed").addEventListener("change", () => setBase(Number($("baseSeed").value) || 1));
+  $("prevPage").addEventListener("click", () => setBase(Math.max(1, state.baseSeed - state.gridSize)));
+  $("nextPage").addEventListener("click", () => setBase(state.baseSeed + state.gridSize));
+  $("randomPage").addEventListener("click", () => setBase(1 + Math.floor(Math.random() * 1000000)));
+
+  $("viewMode").addEventListener("change", () => {
+    state.view = $("viewMode").value;
+    updateLegend();
+    redrawAll();
+  });
+
+  const toggle = (id, key) => $(id).addEventListener("click", () => {
+    state[key] = !state[key];
+    $(id).classList.toggle("on", state[key]);
+    redrawAll();
+  });
+
+  toggle("toggleForks", "showForks");
+  toggle("toggleVeg", "showVeg");
+  toggle("toggleGrid", "showGrid");
+
+  $("resetAll").addEventListener("click", () => {
+    $("presetSelect").value = "";
+    applyPreset("");
+  });
+
+  $("savePreset").addEventListener("click", async () => {
+    const current = $("presetSelect").value || "my-preset";
+    const name = prompt("Preset name (same name overwrites):", current);
+    if (!name) return;
+    const values = new URLSearchParams(Object.entries(state.sliderValues).map(([k, v]) => [k, String(v)])).toString();
+    const body = new URLSearchParams({ name, values });
+    const result = await (await fetch("/api/preset", { method: "POST", body })).json();
+    $("saveHint").textContent = result.file ? "Saved to " + result.file : "Could not save: " + result.error;
+    await loadPresets(name.trim().replace(/[^A-Za-z0-9_-]/g, "_"));
+  });
+
+  $("presetSelect").addEventListener("change", () => applyPreset($("presetSelect").value));
+
+  $("gridSize").addEventListener("change", () => {
+    state.gridSize = Number($("gridSize").value);
+    refreshGrid();
+  });
+
+  $("closeDetail").addEventListener("click", closeDetail);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDetail(); });
+
+  $("zoomIn").addEventListener("click", () => { state.zoom = Math.min(8, state.zoom + 1); drawDetail(); });
+  $("zoomOut").addEventListener("click", () => { state.zoom = Math.max(1, state.zoom - 1); drawDetail(); });
+
+  $("sectionMode").addEventListener("click", () => {
+    state.sectionMode = !state.sectionMode;
+    $("sectionMode").classList.toggle("on", state.sectionMode);
+    $("sectionHint").textContent = state.sectionMode ? "Click point A on the map" : "";
+  });
+
+  const canvas = $("detailCanvas");
+  canvas.addEventListener("mousemove", hoverDetail);
+  canvas.addEventListener("mouseleave", () => { $("tooltip").style.display = "none"; });
+  canvas.addEventListener("click", clickDetail);
+
+  $("exportButton").addEventListener("click", exportDelta);
+  $("markGolden").addEventListener("click", () => markSeed("golden"));
+  $("markRejected").addEventListener("click", () => markSeed("rejected"));
+}
+
+/**
+ * Redraw cards and the detail view without regenerating.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function redrawAll() {
+  const cards = $("grid").children;
+
+  for (let index = 0; index < cards.length; index++) {
+    const data = state.results.get(state.baseSeed + index);
+    if (data) fillCard(cards[index], data);
+  }
+
+  if ($("detail").classList.contains("open")) {
+    drawDetail();
+  }
+}
+
+/**
+ * Close the detail view.
+ *
+ * Args:
+ *     None
+ *
+ * Returns:
+ *     Nothing.
+ */
+function closeDetail() {
+  $("detail").classList.remove("open");
+  $("tooltip").style.display = "none";
+  state.detail = null;
+}
+
+init().catch((error) => {
+  $("status").textContent = "Could not start: " + error.message;
+});
+</script>
+</body>
+</html>

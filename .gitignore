@@ -1,0 +1,13 @@
+# Built files (jars go to GitHub Releases or Discord, not into git)
+*.jar
+*.jar.disabled
+build/
+dist/
+out/
+*.class
+# Every version's jar + source copy stays on disk; git keeps the same history as tags
+versions/
+# Local tools and OS files
+*.log
+.DS_Store
+Thumbs.db
