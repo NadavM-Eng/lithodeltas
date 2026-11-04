@@ -76,6 +76,7 @@ rem Paths are quoted with forward slashes: the project folder has spaces.
 rem ---- 2. resources and default settings ----
 copy /y fabric\resources\*.json "%OUT%\" >nul || goto :fail
 xcopy /e /i /q /y fabric\resources\data "%OUT%\data" >nul || goto :fail
+xcopy /e /i /q /y fabric\resources\assets "%OUT%\assets" >nul || goto :fail
 copy /y config\delta-lab.properties "%OUT%\lithodeltas\defaults\delta-lab.properties" >nul || goto :fail
 copy /y config\mouths.properties "%OUT%\lithodeltas\defaults\world.properties" >nul || goto :fail
 copy /y config\menu.properties "%OUT%\lithodeltas\defaults\menu.properties" >nul || goto :fail

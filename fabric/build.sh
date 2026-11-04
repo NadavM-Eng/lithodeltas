@@ -11,6 +11,7 @@ rm -rf build/fabric && mkdir -p build/fabric/classes/lithodeltas/defaults dist
 "$JAVAC" --release 25 -encoding UTF-8 -cp "$(cat fabric/classpath.txt)" -d build/fabric/classes $(find core/src fabric/src -name "*.java")
 cp fabric/resources/*.json build/fabric/classes/
 cp -r fabric/resources/data build/fabric/classes/
+cp -r fabric/resources/assets build/fabric/classes/
 cp config/delta-lab.properties build/fabric/classes/lithodeltas/defaults/delta-lab.properties
 cp config/mouths.properties build/fabric/classes/lithodeltas/defaults/world.properties
 cp config/menu.properties build/fabric/classes/lithodeltas/defaults/menu.properties
