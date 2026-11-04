@@ -346,7 +346,9 @@ public final class DeltaPlacement {
             maxZ = Math.max(maxZ, cell[1]);
         }
 
-        int margin = settings.integer("placement.fade_max") + (int) Math.ceil(settings.num("placement.fade_edge_noise")) + 2;
+        int margin = Math.max(settings.integer("placement.fade_max"),
+                settings.integer("placement.valley_width") + settings.integer("placement.valley_inner"))
+                + (int) Math.ceil(settings.num("placement.fade_edge_noise")) + 2;
         int boxX = (int) Math.floor(minX) - margin;
         int boxZ = (int) Math.floor(minZ) - margin;
         int width = (int) Math.ceil(maxX) - boxX + margin + 1;
@@ -382,13 +384,25 @@ public final class DeltaPlacement {
         addShores(source, top, kind, surface, vegetation, width, depth);
         float[] realTop = new float[size];
         float[] blend = new float[size];
-        fadeRing(source, top, kind, surface, weight, carveOnly, realTop, blend, boxX, boxZ, width, depth, fade);
+        float[] valley = valleyField(source, width, depth);
+        int valleyX = boxX;
+        int valleyZ = boxZ;
+        int valleyWidth = width;
+        int valleyDepth = depth;
+        ValleyField field = (x, z) -> {
+            int column = x - valleyX;
+            int row = z - valleyZ;
+            boolean inside = column >= 0 && row >= 0 && column < valleyWidth && row < valleyDepth;
+
+            return inside ? valley[row * valleyWidth + column] : 0;
+        };
+        fadeRing(source, top, kind, surface, weight, carveOnly, realTop, blend, field, boxX, boxZ, width, depth, fade);
 
         Vec2 upstream = biomeSamplePoint(frame, mouth);
         double landContinents = sampler.continents(upstream.x(), upstream.z());
 
         return new DeltaRaster(boxX, boxZ, width, depth, weight, top, kind, surface, vegetation,
-                carveOnly, realTop, blend, landContinents, upstream);
+                carveOnly, realTop, blend, valley, landContinents, upstream);
     }
 
     /**
@@ -806,6 +820,8 @@ public final class DeltaPlacement {
      *         Real ground heights (filled in where sampled).
      *     blend
      *         How much the game uses the delta surface instead of the real terrain (filled in).
+     *     field
+     *         This delta's valley (real heights are read with it in place).
      *     boxX
      *         Raster west edge (block x).
      *     boxZ
@@ -835,6 +851,7 @@ public final class DeltaPlacement {
             boolean[] carveOnly,
             float[] realTop,
             float[] blend,
+            ValleyField field,
             int boxX,
             int boxZ,
             int width,
@@ -893,7 +910,7 @@ public final class DeltaPlacement {
             needed[index] = ring || partial;
         }
 
-        sampleRealHeights(needed, realTop, boxX, boxZ, width, depth);
+        sampleRealHeights(needed, realTop, field, boxX, boxZ, width, depth);
 
         for (int index = 0; index < size; index++) {
             if (source[index]) {
@@ -916,9 +933,12 @@ public final class DeltaPlacement {
 
             if (kind[from] == 1) {
                 wish = bank + distance[index] * bankRise;
+            } else if (kind[from] == 2 && realTop[index] >= bank) {
+                continue;
             } else if (kind[from] == 2) {
                 double roughness = floorNoise.fbm2(index % width, index / width, noiseScale, 2);
                 wish = (float) (top[from] - distance[index] * seaSlope + roughness * noiseAmount);
+                wish = Math.max(wish, realTop[index]);
             } else {
                 wish = top[from];
             }
@@ -1035,6 +1055,55 @@ public final class DeltaPlacement {
     }
 
     /**
+     * The valley this delta asks the world's own terrain for: full strength on the delta and
+     * within placement.valley_inner blocks of it, then falling smoothly to 0 over
+     * placement.valley_width blocks (with placement.fade_edge_noise of irregularity), so
+     * Lithosphere shapes the land down to the delta with its own valley slopes and no coastal
+     * cliffs (they are switched off inside river valleys).
+     *
+     * Args:
+     *     source
+     *         Delta cells.
+     *     width
+     *         Raster width.
+     *     depth
+     *         Raster depth.
+     *
+     * Returns:
+     *     Valley strength per cell.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private float[] valleyField(
+            boolean[] source,
+            int width,
+            int depth
+    ) {
+        float[] distance = net.lithodeltas.delta.DistanceField.compute(source, width, depth);
+        double inner = settings.num("placement.valley_inner");
+        double span = settings.num("placement.valley_width");
+        double edgeAmount = settings.num("placement.fade_edge_noise");
+        double edgeScale = settings.num("placement.fade_edge_noise_scale");
+        net.lithodeltas.delta.ValueNoise edgeNoise =
+                new net.lithodeltas.delta.ValueNoise(settings.integer("placement.sea_floor_noise_seed") + 31);
+        float[] valley = new float[distance.length];
+        double power = settings.num("placement.valley_power");
+
+        for (int index = 0; index < distance.length; index++) {
+            double wobble = edgeNoise.fbm2(index % width + 0.5, index / width + 0.5, edgeScale, 2) * edgeAmount;
+            double t = 1 - Math.max(0, distance[index] - inner + wobble) / span;
+
+            valley[index] = (float) Math.pow(smooth(Math.max(0, Math.min(1, t))), power);
+        }
+
+        return valley;
+    }
+
+    /**
      * Smootherstep: 0 at 0, 1 at 1, flat at both ends.
      *
      * Args:
@@ -1065,6 +1134,8 @@ public final class DeltaPlacement {
      *         Cells that need the real height.
      *     realTop
      *         Output heights.
+     *     field
+     *         This delta's valley.
      *     boxX
      *         Raster west edge.
      *     boxZ
@@ -1086,6 +1157,7 @@ public final class DeltaPlacement {
     private void sampleRealHeights(
             boolean[] needed,
             float[] realTop,
+            ValleyField field,
             int boxX,
             int boxZ,
             int width,
@@ -1115,7 +1187,7 @@ public final class DeltaPlacement {
             if (node[nodeIndex]) {
                 int x = boxX + (nodeIndex % columns) * step;
                 int z = boxZ + (nodeIndex / columns) * step;
-                height[nodeIndex] = sampler.groundHeight(x, z);
+                height[nodeIndex] = sampler.groundHeight(x, z, field);
             }
         });
 

@@ -92,6 +92,8 @@ public final class LithoDeltasMod implements ModInitializer {
 
         Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.parse("lithodeltas:delta"),
                 DeltaDensity.CODEC.codec());
+        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, Identifier.parse("lithodeltas:river_input"),
+                DeltaRiverInput.CODEC.codec());
     }
 
     /**

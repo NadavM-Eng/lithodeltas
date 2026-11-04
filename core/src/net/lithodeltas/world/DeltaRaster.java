@@ -34,6 +34,9 @@ import net.lithodeltas.delta.Vec2;
  *         Per column, how much the game uses the delta's surface (top) instead of the real
  *         terrain: 1 inside, falling to 0 only in a thin outer band where top is about the
  *         real height.
+ *     valley
+ *         Per column, how strongly the world's own terrain is asked to form a low valley
+ *         (0..1; see ValleyField).
  *     landContinents
  *         Continents value of the river's upstream land.
  *     biomeSample
@@ -52,6 +55,7 @@ public record DeltaRaster(
         boolean[] carveOnly,
         float[] realTop,
         float[] blend,
+        float[] valley,
         double landContinents,
         Vec2 biomeSample
 ) {

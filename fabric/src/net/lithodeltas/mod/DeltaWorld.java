@@ -13,6 +13,7 @@ import net.lithodeltas.world.DeltaRaster;
 import net.lithodeltas.world.MouthFinder;
 import net.lithodeltas.world.RiverMouth;
 import net.lithodeltas.world.TerrainSampler;
+import net.lithodeltas.world.ValleyField;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -41,6 +42,7 @@ public final class DeltaWorld {
             boolean carveOnly,
             float realTop,
             float blend,
+            float valley,
             double landContinents
     ) {
     }
@@ -53,8 +55,10 @@ public final class DeltaWorld {
     ) {
     }
 
-    private static final Column NONE = new Column(0, 0, false, false, 0, 0, 0);
+    private static final Column NONE = new Column(0, 0, false, false, 0, 0, 0, 0);
     private static final Map<Long, Plans> PLANS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<DeltaRiverInput.Slot> PENDING_SLOT = new ThreadLocal<>();
+    private static final ThreadLocal<ValleyField> PLANNING = new ThreadLocal<>();
     private static final Map<RandomState, DeltaWorld> WORLDS =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
@@ -222,10 +226,9 @@ public final class DeltaWorld {
         }
 
         NoiseRouter widened = widenRivers(original.noiseRouter(), settings.world());
-
-        if (widened == original.noiseRouter()) {
-            return original;
-        }
+        DeltaRiverInput.Slot slot = new DeltaRiverInput.Slot();
+        widened = addValleyInput(widened, settings.world(), slot);
+        PENDING_SLOT.set(slot);
 
         return new NoiseGeneratorSettings(
                 original.noiseSettings(),
@@ -239,6 +242,153 @@ public final class DeltaWorld {
                 original.aquifersEnabled(),
                 original.oreVeinsEnabled(),
                 original.useLegacyRandomSource());
+    }
+
+    /**
+     * Wrap every use of Lithosphere's rivers noise in the terrain (final density and the
+     * preliminary surface; not the climate, so biomes stay the same) with DeltaRiverInput.
+     *
+     * Args:
+     *     router
+     *         The router (rivers already widened).
+     *     world
+     *         World settings.
+     *     slot
+     *         Where this RandomState's delta world will be attached.
+     *
+     * Returns:
+     *     The router with the valley input in place.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    private static NoiseRouter addValleyInput(
+            NoiseRouter router,
+            DeltaSettings world,
+            DeltaRiverInput.Slot slot
+    ) {
+        ResourceKey<NormalNoise.NoiseParameters> key = ResourceKey.create(Registries.NOISE,
+                Identifier.parse(world.text("world.rivers_noise")));
+        DensityFunction.Visitor visitor = function -> isNoise(function, key) ? new DeltaRiverInput(function, slot) : function;
+
+        return new NoiseRouter(
+                router.barrierNoise(),
+                router.fluidLevelFloodednessNoise(),
+                router.fluidLevelSpreadNoise(),
+                router.lavaNoise(),
+                router.temperature(),
+                router.vegetation(),
+                router.continents(),
+                router.erosion(),
+                router.depth(),
+                router.ridges(),
+                router.preliminarySurfaceLevel().mapAll(visitor),
+                router.finalDensity().mapAll(visitor),
+                router.veinToggle(),
+                router.veinRidged(),
+                router.veinGap());
+    }
+
+    /**
+     * Take the valley slot prepared for the RandomState being built on this thread.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The slot, or null.
+     *
+     * Side effects:
+     *     Clears it.
+     *
+     * Raises:
+     *     None
+     */
+    public static DeltaRiverInput.Slot takePendingSlot() {
+        DeltaRiverInput.Slot slot = PENDING_SLOT.get();
+        PENDING_SLOT.remove();
+
+        return slot;
+    }
+
+    /**
+     * Attach this world to a valley slot.
+     *
+     * Args:
+     *     slot
+     *         The slot (ignored if null).
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     The slot's nodes start shaping valleys.
+     *
+     * Raises:
+     *     None
+     */
+    public void attach(
+            DeltaRiverInput.Slot slot
+    ) {
+        if (slot != null) {
+            slot.world = this;
+        }
+    }
+
+    /**
+     * Valley strength at a column: while a delta is being planned on this thread, that
+     * delta's own field (so planning never waits on itself); otherwise the strongest of the
+     * planned deltas here.
+     *
+     * Args:
+     *     x
+     *         Block x.
+     *     z
+     *         Block z.
+     *
+     * Returns:
+     *     Strength in 0..1.
+     *
+     * Side effects:
+     *     May plan nearby deltas the first time (not while planning).
+     *
+     * Raises:
+     *     None
+     */
+    public double valley(
+            int x,
+            int z
+    ) {
+        ValleyField planning = PLANNING.get();
+
+        if (planning != null) {
+            return planning.at(x, z);
+        }
+
+        return column(x, z).valley();
+    }
+
+    /**
+     * Rivers-noise size the valley pulls toward (Lithosphere's ground is at about the water
+     * level there).
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The value.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public double valleyFloorNoise() {
+        return settings.world().num("world.valley_floor_noise");
     }
 
     /**
@@ -660,15 +810,25 @@ public final class DeltaWorld {
         }
 
         Column best = NONE;
+        float strongestValley = 0;
 
         for (DeltaRaster raster : local.rasters) {
             int index = raster.indexOf(x, z);
 
+            if (index >= 0) {
+                strongestValley = Math.max(strongestValley, raster.valley()[index]);
+            }
+
             if (index >= 0 && raster.weight()[index] > best.weight()) {
                 best = new Column(raster.weight()[index], raster.top()[index], raster.isLand(index),
                         raster.carveOnly()[index], raster.realTop()[index], raster.blend()[index],
-                        raster.landContinents());
+                        0, raster.landContinents());
             }
+        }
+
+        if (strongestValley > 0) {
+            best = new Column(best.weight(), best.top(), best.land(), best.carveOnly(), best.realTop(), best.blend(),
+                    strongestValley, best.landContinents());
         }
 
         local.x = x;
@@ -894,6 +1054,13 @@ public final class DeltaWorld {
         }
 
         overrides.put("delta.river_angle_max_degrees", world.text("world.river_angle_max_degrees"));
+
+        if (world.flag("world.main_channel_from_river")) {
+            double start = settings.lab().num("channel.main.width_start");
+            double end = settings.lab().num("channel.main.width_end");
+            overrides.put("channel.main.width_start", Double.toString(riverWidth));
+            overrides.put("channel.main.width_end", Double.toString(riverWidth * end / start));
+        }
         overrides.put("veg.tree_chance_delta", world.text("world.tree_chance"));
 
         overrides.put("veg.tree_chance_delta",
@@ -980,6 +1147,33 @@ public final class DeltaWorld {
 
         @Override
         public int groundHeight(
+                int x,
+                int z
+        ) {
+            return groundHeight(x, z, ValleyField.NONE);
+        }
+
+        @Override
+        public int groundHeight(
+                int x,
+                int z,
+                ValleyField valley
+        ) {
+            ValleyField before = PLANNING.get();
+            PLANNING.set(valley);
+
+            try {
+                return scanGround(x, z);
+            } finally {
+                if (before == null) {
+                    PLANNING.remove();
+                } else {
+                    PLANNING.set(before);
+                }
+            }
+        }
+
+        private int scanGround(
                 int x,
                 int z
         ) {

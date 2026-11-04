@@ -78,4 +78,34 @@ public interface TerrainSampler {
             int x,
             int z
     );
+
+    /**
+     * Exact ground height with a delta's valley applied to the world's terrain (the delta
+     * being planned asks Lithosphere for a low valley; the real heights around it are read
+     * with that valley in place). Samplers without valley support ignore the field.
+     *
+     * Args:
+     *     x
+     *         Block x.
+     *     z
+     *         Block z.
+     *     valley
+     *         The valley of the delta being planned.
+     *
+     * Returns:
+     *     The y of the highest solid block.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    default int groundHeight(
+            int x,
+            int z,
+            ValleyField valley
+    ) {
+        return groundHeight(x, z);
+    }
 }

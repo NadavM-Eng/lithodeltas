@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.lithodeltas.mod.DeltaRiverInput;
 import net.lithodeltas.mod.DeltaWorld;
 import net.lithodeltas.mod.LithoDeltasMod;
 import net.minecraft.core.HolderGetter;
@@ -90,9 +91,12 @@ public abstract class RandomStateMixin {
         DeltaWorld.Installed installed = DeltaWorld.install((RandomState) (Object) this, settings, router, seed,
                 LithoDeltasMod.settings(), sampler);
 
+        DeltaRiverInput.Slot slot = DeltaWorld.takePendingSlot();
+
         if (installed != null) {
             this.router = installed.router();
             this.sampler = installed.sampler();
+            DeltaWorld.of((RandomState) (Object) this).attach(slot);
         }
     }
 }
