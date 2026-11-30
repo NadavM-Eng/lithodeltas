@@ -20,6 +20,10 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.lithodeltas.delta.DeltaSettings;
+import net.lithodeltas.world.PreviewScene;
+import net.lithodeltas.world.RecordedTerrain;
+import net.lithodeltas.world.RiverMouth;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
@@ -89,7 +93,9 @@ public final class DeltaCommands {
                 .then(Commands.literal("survey")
                         .executes(command -> survey(command, LithoDeltasMod.settings().world().integer("survey.default_distance")))
                         .then(Commands.argument("distance", IntegerArgumentType.integer(1, maxDistance))
-                                .executes(command -> survey(command, IntegerArgumentType.getInteger(command, "distance"))))));
+                                .executes(command -> survey(command, IntegerArgumentType.getInteger(command, "distance")))))
+                .then(Commands.literal("capture")
+                        .executes(DeltaCommands::capture)));
     }
 
     /**
@@ -203,6 +209,130 @@ public final class DeltaCommands {
         });
 
         return 1;
+    }
+
+    /**
+     * Record the delta nearest to the player for the settings screen's preview: its river
+     * mouth, the world seed and the terrain around it (capture.* settings), saved to
+     * config/lithodeltas/<capture.file>. The preview then shows that delta as the game would
+     * place it with the settings on the screen. Runs in the background.
+     *
+     * Args:
+     *     command
+     *         The command context.
+     *
+     * Returns:
+     *     1 if recording started, 0 otherwise.
+     *
+     * Side effects:
+     *     Starts a thread that writes the recording and reports in chat.
+     *
+     * Raises:
+     *     None
+     */
+    private static int capture(
+            CommandContext<CommandSourceStack> command
+    ) {
+        CommandSourceStack source = command.getSource();
+        DeltaLocator locator = locator(source);
+        DeltaWorld world = DeltaWorld.of(source.getLevel().getChunkSource().randomState());
+
+        if (locator == null || world == null || !RUNNING.compareAndSet(false, true)) {
+            return 0;
+        }
+
+        DeltaSettings settings = world.settings().world();
+        int originX = (int) Math.floor(source.getPosition().x);
+        int originZ = (int) Math.floor(source.getPosition().z);
+        int distance = settings.integer("capture.search_distance");
+
+        tell(source, gray(String.format(Locale.ROOT,
+                "Recording the delta nearest to you for the settings preview (within %,d blocks, runs in the background)...", distance)));
+
+        startThread("lithodeltas capture", () -> {
+            long start = System.nanoTime();
+            DeltaLocator.Found found = locator.nearest(originX, originZ, null, distance, progress -> { }, () -> false);
+
+            if (found == null) {
+                tell(source, Component.literal(String.format(Locale.ROOT,
+                        "No delta within %,d blocks to record.", distance)).withStyle(ChatFormatting.RED));
+
+                return;
+            }
+
+            RiverMouth mouth = found.mouth();
+            int half = settings.integer("capture.half_size");
+            int samples = 2 * half / settings.integer("capture.step") + 1;
+            long[] lastReport = {start};
+            RecordedTerrain terrain = RecordedTerrain.record(world.terrain(),
+                    (int) Math.round(mouth.position().x()), (int) Math.round(mouth.position().z()),
+                    half, settings.integer("capture.step"), settings.integer("locate.threads") > 0
+                            ? settings.integer("locate.threads") : Math.max(1, Runtime.getRuntime().availableProcessors() - 2),
+                    rows -> reportRows(source, rows, samples, lastReport));
+            String label = String.format(Locale.ROOT, "%d, %d (%s), recorded %s",
+                    Math.round(mouth.position().x()), Math.round(mouth.position().z()), name(found.biome()),
+                    java.time.LocalDate.now());
+            PreviewScene scene = new PreviewScene(world.seed(), mouth, terrain, label, settings.num("rivers.size_multiplier"));
+            Path file = LithoDeltasMod.configFolder().resolve(settings.text("capture.file").trim());
+
+            try {
+                scene.save(file);
+            } catch (IOException failure) {
+                tell(source, Component.literal("Could not save the recording: " + failure.getMessage()).withStyle(ChatFormatting.RED));
+
+                return;
+            }
+
+            double seconds = (System.nanoTime() - start) / 1e9;
+            tell(source, Component.literal("Delta recorded for the settings preview").withStyle(ChatFormatting.GOLD)
+                    .append(gray(String.format(Locale.ROOT, "  (%.1f s)", seconds))));
+            tell(source, gray(" Location: ").append(coordinates(found)));
+            tell(source, gray(" Saved to config/lithodeltas/" + file.getFileName()
+                    + ". Open the mod's settings to see this delta in the preview."));
+        });
+
+        return 1;
+    }
+
+    /**
+     * Report recording progress in chat about every 5 seconds.
+     *
+     * Args:
+     *     source
+     *         Who asked.
+     *     rows
+     *         Rows recorded so far.
+     *     total
+     *         Rows in all.
+     *     lastReport
+     *         System.nanoTime() of the last report (updated).
+     *
+     * Returns:
+     *     None
+     *
+     * Side effects:
+     *     May send a chat line.
+     *
+     * Raises:
+     *     None
+     */
+    private static void reportRows(
+            CommandSourceStack source,
+            int rows,
+            int total,
+            long[] lastReport
+    ) {
+        long now = System.nanoTime();
+
+        synchronized (lastReport) {
+            if (now - lastReport[0] < 5_000_000_000L) {
+                return;
+            }
+
+            lastReport[0] = now;
+        }
+
+        tell(source, gray(String.format(Locale.ROOT, "  ...recorded %d%% of the area", 100 * rows / total)));
     }
 
     /**

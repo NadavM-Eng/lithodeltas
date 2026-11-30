@@ -1,76 +1,96 @@
-# projects/lithodeltas/ — delta generator and Delta Lab
+# Lithosphere's River & Deltas Addon
 
-The delta algorithm is plain Java with no Minecraft code. You check it in **Delta Lab**, a browser viewer. The Fabric mod will later reuse `core/` unchanged.
+Adds natural river deltas where Lithosphere's rivers reach the sea. The deltas are part of the terrain itself, not pasted structures. The mod also makes rivers wider (2x by default).
 
-## Start the lab
+**Beta, for Minecraft 26.2 on Fabric.** This is an unofficial fan project. It isn't made or supported by the authors of Lithosphere or Still Life.
 
-Double-click **`run.bat`**. It finds a Java 17+ (PATH, then `%USERPROFILE%\.jdks`, then Modrinth's Java), starts the lab and opens your browser at `http://localhost:8765`. Close the black window to stop it.
+**[Download the latest version](https://github.com/NadavM-Eng/lithodeltas/releases)** · [Changelog](CHANGELOG.md) · [Report a problem](https://github.com/NadavM-Eng/lithodeltas/issues)
 
-What you can do there:
+## Install
 
-- **16–40 seeds at once.** Pick the count in "Seeds per page" (default 20). Use ◀ / ▶ / Random, or type a base seed.
-- **Sliders.** They regenerate the grid. A changed slider shows its config value as "(was …)".
-- **Views:**
-  - **Natural**, using the Mediterranean palette
-  - **Colored overview**: blue water, brown dry ground, green marsh, yellow forks, like the approved colored images
-  - **Height & depth**
-  - **Channel widths**, which shows the real channel widths and the start/end width and depth labels
-- **Click a card** to open the large view:
-  - Hover any block to see its y level, water depth and channel width/depth.
-  - **Cross-section**: click A and B to see the side profile with sea level, widths and depths.
-  - **★ Golden / ✗ Rejected** with a note. These are saved to `golden-seeds/`.
-  - Compare with an approved concept image.
-- **Export to Minecraft** (in the large view):
-  - Pick a world from your Modrinth profile, and the direction the sea should face.
-  - Export writes a data pack to the project's `exports/` folder and copies it into that world's `datapacks/` folder.
-  - In game, with cheats on: `/reload` (the first time: `/datapack enable "file/lithodeltas_exports"` or rejoin the world). Stand where the river mouth should be and run the command the lab shows, for example `/function lithodeltas:seed_9_south/start`.
-  - Placing replaces the terrain in that area, so use a copy of a world.
-  - Blocks and export settings are in `config/minecraft-export.properties`.
-- **Presets.** "Save as preset…" stores all slider values in `config/presets/<name>.properties`. Pick a preset from the dropdown to load it, and use "Reset to config" to go back to the defaults. Presets built from your golden seeds:
-  - `small-and-complex`
-  - `big-and-extensive`
-  - `inland-delta`
-  - `nadav-golden-mix` (the first one, from the slider values you used most)
+1. Install these:
 
-  Each file starts with comments naming the golden seeds and notes it came from.
+   | Needed | Version |
+   |---|---|
+   | Minecraft | 26.2 |
+   | Java | 25 or newer |
+   | Fabric Loader | 0.20.1 or newer |
+   | Lithosphere, **the mod** (not the datapack) | 1.8.2 is the version we test with |
+   | Fabric API | a 26.2 version (needed by Lithosphere) |
 
-## Folders
+2. Put `lithodeltas-<version>.jar` in the `mods` folder, and remove any older lithodeltas jar.
+3. **Create a new world.** Chunks that already exist never change, so in an old world you can get visible seams. Back it up first.
 
-```text
-projects/lithodeltas/
-├── core/src/net/lithodeltas/delta/   The algorithm (pure Java; the mod will reuse this as-is)
-├── lab/src/net/lithodeltas/lab/      Delta Lab web server, batch checker, Java check,
-│                                     Minecraft exporter (NBT structure tiles + functions)
-├── lab/web/                          The viewer page (packaged into the jar)
-├── config/                           delta-lab.properties: every tunable number + slider ranges;
-│                                     minecraft-export.properties: block palette + export settings
-│   └── presets/                      Named slider presets saved from the lab
-├── dist/                             delta-lab.jar (built)
-├── run.bat                           Start Delta Lab
-├── build.bat / build.sh              Rebuild the jar after code changes (needs a JDK 17+)
-└── fabric/                           (later) the Minecraft mod, using core/
-```
+Optional mods:
+- **Mod Menu** opens the settings screen. Since 0.14.0, Cloth Config isn't needed.
+- **Still Life:** its biomes are used automatically when it's installed. Deltas also work with vanilla biomes.
+- **Seed Viewer:** adds an "Open map" button. Its map doesn't show the deltas yet.
 
-## How a delta is generated
+## Find a delta
 
-```text
-seed ──► DeltaShape        inland, reach, outlet count, complexity, widths, river angle
-     ──► NetworkPlanner    outlets around a rounded lobe → main shaft (river arrives at an angle)
-                           → branch groups (recursive); parents narrow after every fork
-     ──► NetworkRelaxer    pushes channels apart where the land gap is too small
-     ──► (planner)         merge links into neighbouring channels; creeks; turn to world angle
-     ──► TerrainBuilder    lobe (LobeShape: narrow at coast, wide out front) with gentle bays,
-                           inland plain, levees; land ≤ 2 blocks, marsh, stepped shores,
-                           shore-following offshore islands, vegetation
-     ──► DeltaValidator    outlets, land gap, taper, smoothness (no zigzag / sharp bends),
-                           sea connection, island height
-         fail? → same shape, new layout sub-seed (up to validate.max_attempts)
-```
+You need cheats or operator permission.
 
-Batch check on many seeds (prints pass rate and outlet counts):
+| Command | What it does |
+|---|---|
+| `/locate delta` | Finds the nearest delta |
+| `/locate delta <biome or #tag>` | Finds one in a biome or group, for example `#lithodeltas:delta/desert` |
+| `/lithodeltas survey [distance]` | Saves a list of nearby deltas in `config/lithodeltas/surveys/` |
+| `/lithodeltas capture` | Records the delta near you for the settings preview |
+
+## Settings
+
+Open **Mod Menu → Lithosphere's River & Deltas Addon**. There are four tabs (River, Delta, Look and Finding deltas), a search box that forgives typos, presets, a reset arrow for each setting, Reset all and a live preview.
+
+- **Changes to world generation only affect new chunks.** Changing them in a world you've already explored can leave seams.
+- **By default, the preview shows a sample delta**, starting with a quick draft. To see a real one, stand near it and run `/lithodeltas capture`. The preview then uses the game's own planning and placement on the recorded land.
+- **The preview can't show everything.** It leaves out biome painting, and settings it can't show are grey.
+- **Please don't share `preview-delta.bin.gz`.** It contains terrain data generated by Lithosphere.
+
+You can also edit the files in `config/lithodeltas/`.
+
+## Known problems
+
+- **Voxy SeedGen (by mobiusmeansbusiness) is not compatible.** In our tests with SeedGen 0.3.0 and lithodeltas 0.15.1:
+  - SeedGen's startup check hadn't finished after 7 minutes. It checks land that's far apart, and each delta it reaches has to be planned on the spot.
+  - With that check skipped, its simplified terrain left the delta out: it drew land at 2 of 44 land points. Its full terrain mode matched exactly.
+
+  SeedGen works correctly with Lithosphere alone. We haven't tested SeedGen 0.3.1. This is a different mod from *Voxy World Gen V2* by iSeeEthan.
+- **The first chunk near a new delta can take a while**, because the delta is planned when its land is first generated.
+- **Very wide rivers are slow.** At 4x size (76 blocks wide), planning took 30 to 50 seconds in our tests and never passed the planner's own checks, so the best failed try is used.
+- **The river can widen too suddenly** where it enters some deltas.
+
+When you report a problem, please include `logs/latest.log`, your mod list, the world seed and the coordinates.
+
+## Build it yourself
+
+You need [Python](https://www.python.org) 3.9 or newer and JDK 25 or newer. You don't need Gradle. If Java isn't on your PATH, set `JAVA_HOME`.
 
 ```text
-java -cp dist/delta-lab.jar net.lithodeltas.lab.BatchCheck config/delta-lab.properties 1 100
+python fabric/build.py
+python tests/run_tests.py
 ```
 
-The latest run (2026-11-03, config 1.0.0) checked seeds 100–199. 99 passed (39 on the first layout, 3.39 layouts per seed on average); 1 still had a too-narrow land gap after 24 layouts. Outlets came out as 3 × 5, 19 × 6, 35 × 7 and 43 × 8. Each seed took about 1.5 s.
+On Linux and macOS, use `python3`. The first build downloads about 100 MB from Mojang, Fabric and Modrinth, checks every file, and keeps them in `build/`. The mod is saved to `dist/`. None of the downloaded files go into the jar. (`fabric/build.bat` is the author's local Windows build and needs a Modrinth App setup.)
+
+The tests don't start Minecraft, so always try changes in a new world as well. On a slow computer, raise the preview time limit by setting `PREVIEW_LIMIT_MS` (default 2000).
+
+## Change it, with or without AI
+
+You're welcome to change it. If you use an AI assistant, have it read **[AGENTS.md](AGENTS.md)** first. It explains the code, the rules and the mistakes that are easy to make.
+
+| Where | What's there |
+|---|---|
+| `core/` | The delta planner, placement, preview and menu logic, with no Minecraft code |
+| `fabric/` | The Fabric mod: terrain, biomes, plants, commands and settings screen |
+| `config/` | Every default setting, plus presets |
+| `tests/` | Tests that run without Minecraft |
+| `lab/` | [Delta Lab](docs/DELTA_LAB.md), a browser viewer for delta shapes |
+| `worldpreview/` | Old developer experiments; not part of the build |
+| `docs/` | [How deltas are made](docs/ALGORITHM.md) |
+| `extras/` | Optional settings files for Streams Reflowing |
+
+## License
+
+Our code is under the [MIT License](LICENSE): you can use, change and share it, as long as you keep the license notice.
+
+**That doesn't cover other mods.** Lithosphere and Still Life are All Rights Reserved. This project doesn't include their files, only the names of their biomes and noise settings. Please don't add their jars, code or data to this project or your own version without permission.

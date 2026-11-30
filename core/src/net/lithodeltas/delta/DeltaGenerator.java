@@ -91,6 +91,63 @@ public final class DeltaGenerator {
     }
 
     /**
+     * Generate a delta for a seed like generate(seed), but report every attempt as it
+     * finishes and stop early when asked (used by the Mod Menu preview, which shows the first
+     * attempt at once and the finished delta when it is ready). Without a stop request the
+     * result is exactly the result of generate(seed).
+     *
+     * Args:
+     *     seed
+     *         Delta seed.
+     *     onAttempt
+     *         Called with each attempt's result, in order.
+     *     stop
+     *         Asked before each attempt; true stops and returns the best result so far.
+     *
+     * Returns:
+     *     The result of the first passing attempt, the best failing one, or the best so far
+     *     when stopped (null if stopped before the first attempt).
+     *
+     * Side effects:
+     *     Calls onAttempt.
+     *
+     * Raises:
+     *     IllegalArgumentException
+     *         When a setting is missing or invalid.
+     */
+    public Result generate(
+            long seed,
+            java.util.function.Consumer<Result> onAttempt,
+            java.util.function.BooleanSupplier stop
+    ) {
+        long started = System.nanoTime();
+        int maxAttempts = Math.max(1, settings.integer("validate.max_attempts"));
+
+        Result best = null;
+
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
+            if (stop.getAsBoolean()) {
+                return best;
+            }
+
+            Result result = attempt(seed, attempt, started);
+            onAttempt.accept(result);
+
+            if (result.report().passed()) {
+                return result;
+            }
+
+            boolean better = best == null || result.report().failures.size() < best.report().failures.size();
+
+            if (better) {
+                best = result;
+            }
+        }
+
+        return best;
+    }
+
+    /**
      * Run one attempt.
      *
      * Args:

@@ -1,9 +1,14 @@
 {
   "schemaVersion": 1,
   "id": "lithodeltas",
-  "version": "0.13.1",
+  "version": "0.15.2",
   "name": "Lithosphere's River & Deltas Addon",
   "description": "Natural river deltas at Lithosphere's river mouths, built into the terrain itself.",
+  "license": "MIT",
+  "contact": {
+    "sources": "https://github.com/NadavM-Eng/lithodeltas",
+    "issues": "https://github.com/NadavM-Eng/lithodeltas/issues"
+  },
   "icon": "assets/lithodeltas/icon.png",
   "environment": "*",
   "entrypoints": {
@@ -19,6 +24,6 @@
   },
   "suggests": {
     "modmenu": "*",
-    "cloth-config": "*"
+    "seedviewer": "*"
   }
 }

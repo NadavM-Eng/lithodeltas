@@ -1492,6 +1492,45 @@ public final class DeltaWorld {
     }
 
     /**
+     * The world's terrain reader (Lithosphere's rivers and continents noise, ground height),
+     * as the planner uses it. For /lithodeltas capture.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The sampler.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public TerrainSampler terrain() {
+        return sampler;
+    }
+
+    /**
+     * The world seed the deltas are planned with. For /lithodeltas capture.
+     *
+     * Args:
+     *     None
+     *
+     * Returns:
+     *     The seed.
+     *
+     * Side effects:
+     *     None
+     *
+     * Raises:
+     *     None
+     */
+    public long seed() {
+        return plans.seed;
+    }
+
+    /**
      * The planned delta of a mouth (generated and placed once per world seed).
      *
      * Args:
@@ -1546,8 +1585,7 @@ public final class DeltaWorld {
 
         try {
             DeltaSettings lab = scaledToRiver(mouth.width());
-            long deltaSeed = plans.seed ^ (Math.round(mouth.position().x()) * 341873128712L)
-                    ^ (Math.round(mouth.position().z()) * 132897987541L);
+            long deltaSeed = net.lithodeltas.world.DeltaSeed.of(plans.seed, mouth.position());
             DeltaGenerator.Result result = new DeltaGenerator(lab).generate(deltaSeed);
 
             return java.util.Optional.of(new DeltaPlacement(settings.world(), sampler).place(result.map(), mouth));
@@ -1578,54 +1616,7 @@ public final class DeltaWorld {
     private DeltaSettings scaledToRiver(
             double riverWidth
     ) {
-        DeltaSettings world = settings.world();
-        double factor = riverWidth / world.num("world.reference_river_width");
-        factor = Math.max(world.num("world.river_scale_min"), Math.min(world.num("world.river_scale_max"), factor));
-        Map<String, String> overrides = new HashMap<>();
-        String[] keys = {
-                "delta.size_multiplier",
-                "channel.main.width_start",
-                "channel.main.width_end",
-                "channel.branch.width_start",
-                "channel.branch.width_end"
-        };
-
-        for (String key : keys) {
-            overrides.put(key, Double.toString(settings.lab().num(key) * factor));
-        }
-
-        overrides.put("delta.river_angle_max_degrees", world.text("world.river_angle_max_degrees"));
-
-        if (world.flag("world.main_channel_from_river")) {
-            double start = settings.lab().num("channel.main.width_start");
-            double end = settings.lab().num("channel.main.width_end");
-            overrides.put("channel.main.width_start", Double.toString(riverWidth));
-            overrides.put("channel.main.width_end", Double.toString(riverWidth * end / start
-                    * world.num("world.main_channel_end_ratio")));
-        }
-
-        // The first split starts a multiple of the river's width before the coast (the lab
-        // multiplies its inland range by the size multiplier, so divide that back out).
-        double size = settings.lab().num("delta.size_multiplier") * factor;
-        double inlandMin = world.num("world.inland_min_widths") * riverWidth / size;
-        double inlandMax = world.num("world.inland_max_widths") * riverWidth / size;
-        double extra = Math.max(0, inlandMax - settings.lab().num("delta.inland.max"));
-
-        overrides.put("delta.inland.min", Double.toString(inlandMin));
-        overrides.put("delta.inland.max", Double.toString(inlandMax));
-        overrides.put("delta.total.min", Double.toString(settings.lab().num("delta.total.min") + extra / 2));
-        overrides.put("delta.total.max", Double.toString(settings.lab().num("delta.total.max") + extra));
-        overrides.put("veg.tree_chance_delta", world.text("world.tree_chance"));
-
-        overrides.put("veg.tree_chance_delta",
-                Double.toString(settings.lab().num("veg.tree_chance_delta") * world.num("world.tree_density")));
-
-        for (String key : world.text("world.lush_keys").split(",")) {
-            String trimmed = key.trim();
-            overrides.put(trimmed, Double.toString(settings.lab().num(trimmed) * world.num("world.lushness")));
-        }
-
-        return settings.lab().withOverrides(overrides);
+        return net.lithodeltas.world.RiverScaling.scaledToRiver(settings.lab(), settings.world(), riverWidth);
     }
 
     /** Per-seed shared caches. */

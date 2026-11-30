@@ -1,0 +1,32 @@
+{
+  "_comment": "What fabric/build.py compiles against. Every download is checked against its sha1. Nothing here goes into the mod jar.",
+  "java_release": 25,
+  "minecraft": {
+    "version": "26.2",
+    "url": "https://piston-meta.mojang.com/v1/packages/dac648b20a6ee96e94654edc70c44738031e432e/26.2.json",
+    "sha1": "dac648b20a6ee96e94654edc70c44738031e432e",
+    "skip_libraries_containing": ["natives", "lwjgl"]
+  },
+  "jars": [
+    {
+      "name": "fabric-loader-0.20.1.jar",
+      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar",
+      "sha1": "7c7f9831e9f27b303d5d08decb5f4258a9f03296"
+    },
+    {
+      "name": "sponge-mixin-0.17.5+mixin.0.8.7.jar",
+      "url": "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
+      "sha1": "0cef8519a91129d0c21fa03bb9378f0e8ca810e5"
+    },
+    {
+      "name": "modmenu-20.0.3.jar",
+      "url": "https://cdn.modrinth.com/data/mOgUt4GM/versions/iRo7AZXf/modmenu-20.0.3.jar",
+      "sha1": "9fc381627b471c18d67156e846228f51ff2ea5b4"
+    }
+  ],
+  "default_settings": {
+    "config/delta-lab.properties": "lithodeltas/defaults/delta-lab.properties",
+    "config/mouths.properties": "lithodeltas/defaults/world.properties",
+    "config/menu.properties": "lithodeltas/defaults/menu.properties"
+  }
+}

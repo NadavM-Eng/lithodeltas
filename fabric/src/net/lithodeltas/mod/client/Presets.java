@@ -9,17 +9,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import net.lithodeltas.delta.DeltaSettings;
-import net.lithodeltas.mod.DeltaWorld;
+import net.lithodeltas.menu.MenuEntry;
+import net.lithodeltas.menu.MenuSpec;
 import net.lithodeltas.mod.LithoDeltasMod;
 
 /**
- * Settings presets for the Mod Menu screen: .properties files in config/lithodeltas/presets.
+ * Settings presets for the settings screen: .properties files in config/lithodeltas/presets.
  * The bundled presets are copied there the first time; saved presets hold every setting on the
- * screen.
+ * screen. Delta Lab presets may also hold other lab keys; the screen applies those too.
  */
 final class Presets {
 
@@ -125,103 +125,47 @@ final class Presets {
     }
 
     /**
-     * The values a preset sets, sorted by settings file: keys on the screen go to their file;
-     * other keys go to the lab file if it has them (Delta Lab presets), else are ignored.
+     * The values a preset sets, as written in its file (the screen's edit state decides which
+     * of them it can use).
      *
      * Args:
      *     name
      *         Preset name.
-     *     entries
-     *         The screen's settings.
-     *     current
-     *         Current settings (to know which other keys the lab file has).
      *
      * Returns:
-     *     Per file (world, lab): key to value.
+     *     Key to value (empty when the preset cannot be read; logged).
      *
      * Side effects:
      *     None
      *
      * Raises:
-     *     None (an unreadable preset sets nothing; logged).
+     *     None
      */
-    static Map<String, Map<String, String>> load(
-            String name,
-            List<DeltaMenu.Entry> entries,
-            DeltaWorld.Settings current
+    static Map<String, String> read(
+            String name
     ) {
-        Map<String, Map<String, String>> values = empty();
-
         try {
-            DeltaSettings preset = DeltaSettings.load(folder().resolve(name + ".properties"));
-
-            for (Map.Entry<String, String> line : preset.asMap().entrySet()) {
-                String file = fileOf(line.getKey(), entries);
-
-                if (file == null && current.lab().asMap().containsKey(line.getKey())) {
-                    file = "lab";
-                }
-
-                if (file != null) {
-                    values.get(file).put(line.getKey(), line.getValue());
-                }
-            }
+            return DeltaSettings.load(folder().resolve(name + ".properties")).asMap();
         } catch (IOException failure) {
             System.err.println("[lithodeltas] cannot read preset " + name + ": " + failure);
-        }
 
-        return values;
+            return Map.of();
+        }
     }
 
     /**
-     * Every setting on the screen at its bundled default (Reset all).
-     *
-     * Args:
-     *     entries
-     *         The screen's settings.
-     *     world
-     *         Bundled world defaults.
-     *     lab
-     *         Bundled lab defaults.
-     *
-     * Returns:
-     *     Per file (world, lab): key to default value.
-     *
-     * Side effects:
-     *     None
-     *
-     * Raises:
-     *     None
-     */
-    static Map<String, Map<String, String>> defaults(
-            List<DeltaMenu.Entry> entries,
-            DeltaSettings world,
-            DeltaSettings lab
-    ) {
-        Map<String, Map<String, String>> values = empty();
-
-        for (DeltaMenu.Entry entry : entries) {
-            DeltaSettings source = entry.file().equals("lab") ? lab : world;
-
-            values.get(entry.file()).put(entry.key(), source.text(entry.key()));
-        }
-
-        return values;
-    }
-
-    /**
-     * Save every setting on the screen, with its current value, as a preset.
+     * Save every setting on the screen, with its value on the screen, as a preset.
      *
      * Args:
      *     name
      *         Preset name.
-     *     entries
-     *         The screen's settings.
-     *     current
-     *         Current settings.
+     *     spec
+     *         The screen's settings list (for the labels written as comments).
+     *     values
+     *         Key to value, in screen order.
      *
      * Returns:
-     *     None
+     *     True when written.
      *
      * Side effects:
      *     Writes config/lithodeltas/presets/<name>.properties (replacing one of that name).
@@ -229,46 +173,26 @@ final class Presets {
      * Raises:
      *     None (failures are logged).
      */
-    static void save(
+    static boolean save(
             String name,
-            List<DeltaMenu.Entry> entries,
-            DeltaWorld.Settings current
+            MenuSpec spec,
+            Map<String, String> values
     ) {
         Path file = folder().resolve(name.trim() + ".properties");
 
         try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            out.write("# River & Deltas preset \"" + name.trim() + "\", saved from the Mod Menu screen.\n");
+            out.write("# River & Deltas preset \"" + name.trim() + "\", saved from the settings screen.\n");
 
-            for (DeltaMenu.Entry entry : entries) {
-                DeltaSettings source = entry.file().equals("lab") ? current.lab() : current.world();
-
+            for (MenuEntry entry : spec.entries()) {
                 out.write("# " + entry.label() + "\n");
-                out.write(entry.key() + " = " + source.text(entry.key()) + "\n");
+                out.write(entry.key() + " = " + values.get(entry.key()) + "\n");
             }
+
+            return true;
         } catch (IOException failure) {
             System.err.println("[lithodeltas] cannot save preset " + name + ": " + failure);
+
+            return false;
         }
-    }
-
-    private static String fileOf(
-            String key,
-            List<DeltaMenu.Entry> entries
-    ) {
-        for (DeltaMenu.Entry entry : entries) {
-            if (entry.key().equals(key)) {
-                return entry.file();
-            }
-        }
-
-        return null;
-    }
-
-    private static Map<String, Map<String, String>> empty() {
-        Map<String, Map<String, String>> values = new TreeMap<>();
-
-        values.put("world", new TreeMap<>());
-        values.put("lab", new TreeMap<>());
-
-        return values;
     }
 }
